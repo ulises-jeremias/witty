@@ -19,11 +19,24 @@ jobs:
         run: |
           lscpu
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libgtk4-layer-shell-dev libxml2-utils blueprint-compiler || sudo apt-get install -y clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libxml2-utils blueprint-compiler
+          sudo apt-get install -y clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libxml2-utils blueprint-compiler
+          curl -fsSL --retry 3 https://deb.debian.org/debian/pool/main/b/blueprint-compiler/blueprint-compiler_0.16.0-3_all.deb -o /tmp/blue.deb
+          echo 'd04c8d2147ced3cf18dd0f2b197e9c328d4144b7e703eed83680d9a279294ff5  /tmp/blue.deb' | sha256sum -c
+          sudo dpkg -i /tmp/blue.deb
+          blueprint-compiler --version
           pip install ziglang==0.15.2
           git clone -b v1.3.1 --depth 1 https://github.com/ghostty-org/ghostty "$RUNNER_TEMP/ghostty"
           cd "$RUNNER_TEMP/ghostty"
           python -m ziglang build --fetch || true
+      - name: Ghostty
+        run: |
+          cd "$RUNNER_TEMP/ghostty"
+          for mode in Debug ReleaseFast; do
+            /usr/bin/time -f "Ghostty $mode %e" python -m ziglang build -Doptimize=$mode -Demit-docs=false
+            zig-out/bin/ghostty --version
+            mv .zig-cache "../cache-zig-$mode"
+            mv zig-out "../ghostty-$mode"
+          done
       - name: V
         run: |
           mkdir "$RUNNER_TEMP/vc"
@@ -45,14 +58,4 @@ jobs:
             mv "$RUNNER_TEMP/witty" "$RUNNER_TEMP/witty-$mode"
             mkdir .witty-build
             cp -r "$RUNNER_TEMP/cache-$mode/ui-modules" .witty-build/
-          done
-      - name: Ghostty
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP/ghostty"
-          for mode in Debug ReleaseFast; do
-            /usr/bin/time -f "Ghostty $mode %e" python -m ziglang build -Doptimize=$mode -Demit-docs=false
-            zig-out/bin/ghostty --version
-            mv .zig-cache "../cache-zig-$mode"
-            mv zig-out "../ghostty-$mode"
           done
