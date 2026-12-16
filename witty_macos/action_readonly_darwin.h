@@ -1,8 +1,8 @@
+#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
 #include <AppKit/AppKit.h>
 #include <CoreText/CoreText.h>
 #include "canvas_overlay_darwin.h"
 
-#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
 @interface WittyReadonlyPresentationLayer : CALayer
 @end
 

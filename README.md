@@ -33,6 +33,26 @@ The desktop app uses V UI on macOS, Windows, and Linux. Run `make` with the V co
 
 The macOS bundle installs to `v-out/Witty.app`. The Windows desktop executable installs to `v-out/bin/witty.exe`. The Windows release also provides a separate `libwitty-vt.dll` archive for embedders.
 
+## FastC debug builds on macOS
+
+Use the patched V checkout above for the runtime and build driver. Set `PINNED` to its absolute path and ensure it has bundled TinyCC. Build the FastC compiler from [V PR #34538](https://github.com/vlang/v/pull/34538) in a separate checkout. Place both optimized compilers beside the pinned vlib because the UI uses its gg APIs.
+
+```sh
+# From the patched, pinned V checkout
+export PINNED="$PWD"
+./v -prod -o ./vprod cmd/v
+
+# From the V PR checkout
+./v -g -keepc -o ./vnew cmd/v
+./vnew -prod -all-backends -o "$PINNED/vprod-fastc" cmd/v
+
+# From Witty
+make fastc V="$PINNED/vprod" FASTC="$PINNED/vprod-fastc"
+.witty-build/artifacts/witty-fastc --version
+```
+
+This builds a standalone debug executable and prints compiler timings and statistics. The first build prepares native libraries. Set `WITTY_REFRESH_NATIVE=1` to rebuild them after changing native sources, shaders or toolchains. If the Metal compiler is unavailable, `WITTY_USE_PREBUILT_METALLIB=1` explicitly reuses an existing matching `.witty-build/native/witty.metallib`. Use the regular install target for a complete app bundle.
+
 ## Building for Vinix
 
 Set `WITTY_VINIX_SOURCE` to a Vinix checkout, or place that checkout at `../vinix`. Point `WITTY_VINIX_CC` and `WITTY_VINIX_CXX` at Clang compiler wrappers for the target's musl sysroot. Use `WITTY_VINIX_AR`, `WITTY_VINIX_STRIP` and `READELF` to select target-compatible tools when cross-compiling.

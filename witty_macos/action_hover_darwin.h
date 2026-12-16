@@ -1,8 +1,8 @@
+#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
 #include <AppKit/AppKit.h>
 #include <CoreText/CoreText.h>
 #include "canvas_text_darwin.h"
 
-#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
 static NSString *const witty_hover_ellipsis_attribute = @"WittyHoverEllipsis";
 
 typedef struct {

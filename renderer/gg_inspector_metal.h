@@ -1,7 +1,5 @@
 #pragma once
 
-#include <Metal/Metal.h>
-
 typedef struct witty_gg_inspector_target {
     void* texture;
     unsigned int width, height;
@@ -15,6 +13,8 @@ typedef struct witty_gg_inspector_texture {
 } witty_gg_inspector_texture;
 
 #if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
+#include <Metal/Metal.h>
+
 static inline witty_gg_inspector_target witty_gg_inspector_target_get(MTLRenderPassDescriptor* pass) {
     MTLRenderPassColorAttachmentDescriptor* color = pass.colorAttachments[0];
     id<MTLTexture> texture = color.texture;

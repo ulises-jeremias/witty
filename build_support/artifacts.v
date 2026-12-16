@@ -28,8 +28,14 @@ fn compiler_argument(value string) string {
 
 pub fn (d Driver) v_arguments(artifact Artifact, deps NativeDeps) ![]string {
 	module_path := d.compiler_module_path()!
-	mut args := [d.cfg.compiler, '-path', module_path, '-cc', if d.cfg.target.wasm() { os.getenv_opt('EMCC') or { 'emcc' } } else { d.cfg.target_tool('CC', 'clang') },
-		'-d', 'managed_native']
+	mut args := [d.cfg.compiler, '-path', module_path]
+	if d.cfg.steps == ['fastc'] && artifact == .exe {
+		if os.getenv('FASTC') != '' { args[0] = resolve_executable(os.getenv('FASTC'))! }
+		args << ['-b', 'fastc', '-show-timings', '-stats']
+	} else {
+		args << ['-cc', if d.cfg.target.wasm() { os.getenv_opt('EMCC') or { 'emcc' } } else { d.cfg.target_tool('CC', 'clang') }]
+	}
+	args << ['-d', 'managed_native']
 	if !d.cfg.target.wasm() && (artifact != .exe || d.cfg.app_runtime != 'ui2' || d.cfg.target.os == 'vinix') {
 		// Vinix hosts UI2 directly and supplies its own application loop.
 		args << ['-d', 'no_sokol_app']
@@ -76,7 +82,7 @@ pub fn (d Driver) v_arguments(artifact Artifact, deps NativeDeps) ![]string {
 			else { 'i386' }
 		}]
 	}
-	if !d.cfg.target.wasm() {
+	if !d.cfg.target.wasm() && d.cfg.steps != ['fastc'] {
 		for argument in d.cfg.sdk_arguments()! {
 			args << ['-cflags', compiler_argument(argument)]
 		}
@@ -263,7 +269,7 @@ pub fn (d Driver) build_executable(deps NativeDeps) !string {
 	if d.cfg.target.os == 'macos' {
 		args << macos_bundled_gc_options
 		args << ['-ldflags', '-Wl,-dead_strip_dylibs']
-		if d.cfg.mode in [.debug, .release_safe] {
+		if d.cfg.mode in [.debug, .release_safe] && d.cfg.steps != ['fastc'] {
 			args << ['-d', 'mapped_embedded_fonts']
 			// V reads font files into the heap in non-production builds.
 			// Link them into read-only executable pages instead.
@@ -297,6 +303,14 @@ pub fn (d Driver) build_executable(deps NativeDeps) !string {
 			// bitcode; LLVM's lld (LLVM MinGW's default linker) can.
 			args << ['-ldflags', '-fuse-ld=lld']
 		}
+	}
+	if d.cfg.steps == ['fastc'] {
+		// TinyCC embeds the fonts and links through the native owner.
+		output := d.artifact_path('witty-fastc')
+		os.mkdir_all(os.dir(output))!
+		args << ['-o', output, d.cfg.root]
+		run_foreground(d.cfg.root, args, {'VFLAGS': '', 'VEXE': args[0]})!
+		return output
 	}
 	output := d.artifact_path(buildcfg.cli_command + if d.cfg.target.os == 'windows' { '.exe' } else { '' })
 	os.mkdir_all(os.dir(output))!

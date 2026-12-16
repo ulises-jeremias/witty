@@ -83,11 +83,17 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 	}
 	deps.defines << 'generated_framedata'
 	if d.cfg.renderer == 'metal' {
-		native_metallib.build(d.cfg.root, native_metallib.Options{
-			os_tag:          d.cfg.target.os
-			simulator:       d.cfg.target.abi == 'simulator'
-			minimum_version: d.cfg.target.minimum
-		})!
+		if d.cfg.steps == ['fastc'] && os.getenv('WITTY_USE_PREBUILT_METALLIB') == '1' {
+			if !os.is_file(d.cache_path('native', 'witty.metallib')) {
+				return error('missing prebuilt .witty-build/native/witty.metallib')
+			}
+		} else {
+			native_metallib.build(d.cfg.root, native_metallib.Options{
+				os_tag:          d.cfg.target.os
+				simulator:       d.cfg.target.abi == 'simulator'
+				minimum_version: d.cfg.target.minimum
+			})!
+		}
 		deps.defines << 'compiled_metallib'
 	}
 	d.stage_native_headers()!

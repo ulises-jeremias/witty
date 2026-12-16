@@ -1,27 +1,9 @@
 #ifndef WITTY_WINDOW_RASTER_H
 #define WITTY_WINDOW_RASTER_H
 
-#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
-#include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
-
-typedef float witty_raster_color __attribute__((ext_vector_type(4)));
-
-typedef struct {
-    uint32_t pos[2], size[2];
-    int16_t bearings[2];
-    uint16_t cell[2];
-    uint8_t rgba[4];
-    uint8_t atlas, flags;
-} witty_raster_glyph;
-
-typedef struct {
-    uint32_t count;
-    float color[4], bounds[4], outline[68][2];
-} witty_raster_overlay;
 
 typedef struct {
     uint32_t *pixels;
@@ -40,6 +22,26 @@ typedef struct {
     uint8_t background[4], cursor[4];
     bool display_p3, cursor_wide, srgb_output;
 } witty_raster_frame;
+
+#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef float witty_raster_color __attribute__((ext_vector_type(4)));
+
+typedef struct {
+    uint32_t pos[2], size[2];
+    int16_t bearings[2];
+    uint16_t cell[2];
+    uint8_t rgba[4];
+    uint8_t atlas, flags;
+} witty_raster_glyph;
+
+typedef struct {
+    uint32_t count;
+    float color[4], bounds[4], outline[68][2];
+} witty_raster_overlay;
 
 _Static_assert(sizeof(witty_raster_glyph) == 32, "terminal glyph record size");
 _Static_assert(sizeof(witty_raster_overlay) == 580, "terminal overlay record size");

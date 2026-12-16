@@ -243,6 +243,7 @@ pub fn (cfg Config) options(artifact Artifact) ![]string {
 	args << ['-d', 'font_backend_${cfg.font_backend}', '-d', 'renderer_${cfg.renderer}',
 		'-d', 'app_runtime_${cfg.app_runtime}', '-d', 'exe_entrypoint_${cfg.entrypoint}']
 	if cfg.pie && artifact == .exe { args << ['-cflags', '-fPIE', '-ldflags', '-pie'] }
+	if cfg.steps == ['fastc'] { return args }
 	if cfg.strip { args << ['-cflags', '-fomit-frame-pointer', '-cflags', '-fno-unwind-tables'] }
 	else { args << ['-cflags', '-fno-omit-frame-pointer', '-cflags', '-funwind-tables'] }
 	return args

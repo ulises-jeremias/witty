@@ -1,9 +1,9 @@
 // Objective-C message/block ABI only. Update policy and transitions are in V.
+#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
 #include <AppKit/AppKit.h>
 #include <Block.h>
 #include <CoreText/CoreText.h>
 #include <math.h>
-#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
 #include "canvas_text_darwin.h"
 extern id objc_initWeak(id*,id);
 extern id objc_loadWeakRetained(id*);

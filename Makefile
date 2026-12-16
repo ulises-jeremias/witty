@@ -4,9 +4,12 @@ export VFLAGS
 VINIX_TARGET ?= aarch64-vinix
 VINIX_PREFIX ?= v-out/$(VINIX_TARGET)
 
-.PHONY: install check vinix check-vinix patch-v
+.PHONY: install fastc check vinix check-vinix patch-v
 install:
 	"$(V)" -path "$(CURDIR)|@vlib|@vmodules" run tools/build install
+
+fastc:
+	VEXE="$(V)" FASTC="$(FASTC)" "$(V)" -path "$(CURDIR)|@vlib|@vmodules" run tools/build fastc
 
 check:
 	bash .github/scripts/install-ui.sh

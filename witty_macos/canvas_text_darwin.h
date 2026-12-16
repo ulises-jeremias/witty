@@ -1,6 +1,7 @@
 #ifndef WITTY_CANVAS_TEXT_DARWIN_H
 #define WITTY_CANVAS_TEXT_DARWIN_H
 
+#if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
 #include "canvas_color_glyph_darwin.h"
 #include "canvas_overlay_darwin.h"
 
@@ -139,4 +140,5 @@ static inline void witty_canvas_draw_text_runs(CGContextRef target, CTLineRef li
     CGContextRelease(context);
 }
 
+#endif
 #endif
