@@ -32,7 +32,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/ghostty"
           for mode in Debug ReleaseFast; do
-            /usr/bin/time -f "Ghostty $mode %e" python -m ziglang build -Doptimize=$mode -Demit-docs=false
+            /usr/bin/time -f "Ghostty $mode %e" python -m ziglang build -Doptimize=$mode -Demit-docs=false -fno-sys=gtk4-layer-shell
             zig-out/bin/ghostty --version
             mv .zig-cache "../cache-zig-$mode"
             mv zig-out "../ghostty-$mode"
