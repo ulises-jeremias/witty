@@ -23,7 +23,7 @@ jobs:
           pip install ziglang==0.15.2
           git clone -b v1.3.1 --depth 1 https://github.com/ghostty-org/ghostty "$RUNNER_TEMP/ghostty"
           cd "$RUNNER_TEMP/ghostty"
-          python -m ziglang build --fetch=all || true
+          python -m ziglang build --fetch || true
       - name: V
         run: |
           mkdir "$RUNNER_TEMP/vc"
@@ -32,7 +32,7 @@ jobs:
           git fetch --depth 1 https://github.com/vlang/vc dcf7c6cafab57381d087aa7d63de2e22e229cf6f
           git reset --hard FETCH_HEAD
           cd "$GITHUB_WORKSPACE"
-          VCREPO="$RUNNER_TEMP/vc" bash .github/scripts/install-v.sh
+          VCREPO="file://$RUNNER_TEMP/vc" bash .github/scripts/install-v.sh
           bash .github/scripts/install-ui.sh
       - name: Witty
         run: |
