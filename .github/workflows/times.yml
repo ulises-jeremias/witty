@@ -32,7 +32,9 @@ jobs:
           git fetch --depth 1 https://github.com/vlang/vc dcf7c6cafab57381d087aa7d63de2e22e229cf6f
           git reset --hard FETCH_HEAD
           cd "$GITHUB_WORKSPACE"
-          VCREPO="file://$RUNNER_TEMP/vc" bash .github/scripts/install-v.sh
+          sed -i '/^  make -C/i\  cp -r "$RUNNER_TEMP/vc" "$v_root/vc"' .github/scripts/install-v.sh
+          sed -i 's/make -C/make -o latest_vc -C/' .github/scripts/install-v.sh
+          bash .github/scripts/install-v.sh
           bash .github/scripts/install-ui.sh
       - name: Witty
         run: |
