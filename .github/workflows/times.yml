@@ -1,0 +1,56 @@
+name: Desktop build times
+on:
+  push:
+    branches: [site-timings]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VFLAGS: -cc clang
+      V_C_ERROR_BUG_REPORT_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Setup
+        run: |
+          lscpu
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libgtk4-layer-shell-dev libxml2-utils blueprint-compiler || sudo apt-get install -y clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libxml2-utils blueprint-compiler
+          pip install ziglang==0.15.2
+          git clone -b v1.3.1 --depth 1 https://github.com/ghostty-org/ghostty "$RUNNER_TEMP/ghostty"
+          cd "$RUNNER_TEMP/ghostty"
+          python -m ziglang build --fetch=all || true
+      - name: V
+        run: |
+          mkdir "$RUNNER_TEMP/vc"
+          cd "$RUNNER_TEMP/vc"
+          git init -b master
+          git fetch --depth 1 https://github.com/vlang/vc dcf7c6cafab57381d087aa7d63de2e22e229cf6f
+          git reset --hard FETCH_HEAD
+          cd "$GITHUB_WORKSPACE"
+          VCREPO="$RUNNER_TEMP/vc" bash .github/scripts/install-v.sh
+          bash .github/scripts/install-ui.sh
+      - name: Witty
+        run: |
+          for mode in Debug ReleaseFast; do
+            /usr/bin/time -f "Witty $mode %e" bash .github/scripts/ci-build.sh install -Doptimize=$mode
+            "$RUNNER_TEMP/witty/bin/witty" --version
+            mv .witty-build "$RUNNER_TEMP/cache-$mode"
+            mv "$RUNNER_TEMP/witty" "$RUNNER_TEMP/witty-$mode"
+            mkdir .witty-build
+            cp -r "$RUNNER_TEMP/cache-$mode/ui-modules" .witty-build/
+          done
+      - name: Ghostty
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/ghostty"
+          for mode in Debug ReleaseFast; do
+            /usr/bin/time -f "Ghostty $mode %e" python -m ziglang build -Doptimize=$mode -Demit-docs=false
+            zig-out/bin/ghostty --version
+            mv .zig-cache "../cache-zig-$mode"
+            mv zig-out "../ghostty-$mode"
+          done
