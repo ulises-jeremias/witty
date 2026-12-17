@@ -47,10 +47,19 @@ jobs:
             label=$1; shift
             /usr/bin/time -f "Witty $label %e" env "$@" bash .github/scripts/ci-build.sh install -Doptimize=$mode || echo "Witty $label FAILED"
             "$RUNNER_TEMP/witty/bin/witty" --version | head -1 || true
+            # Show the generated C around TinyCC errors in failed FastC builds.
+            for unit in .witty-build/artifacts/.witty.fastc.*/src.unit*.c; do
+              [[ -f "$unit" ]] || continue
+              grep -n "v_f[0-9]*" "$unit" | grep -E "(\.|->)v_f[0-9]+\b" | head -5 || true
+            done
             rm -rf "$RUNNER_TEMP/witty" .witty-build/native .witty-build/artifacts .witty-build/host .witty-build/generated
             find .witty-build -mindepth 1 -maxdepth 1 ! -name ui-modules -exec rm -rf {} +
           }
           mode=Debug; build Debug-FastC WITTY_X=1
+          # Diagnose FastC method calls rendered as field accesses.
+          VFLAGS= "$FASTC" -path "$PWD|$PWD/.witty-build/ui-modules|@vlib|@vmodules" -b fastc -d managed_native -d gg_gpu_only_text_atlas -cg -d wasm_shared -d no_sentry -d i18n -d font_backend_fontconfig_freetype -d renderer_opengl -d app_runtime_ui2 -d exe_entrypoint_ghostty -o "$RUNNER_TEMP/witty-linux.c" . || true
+          grep -nE "(\.|->)v_f[0-9]+\b" "$RUNNER_TEMP/witty-linux.c" | head -5 | cut -c1-600 || true
+          bash .github/scripts/install-ui.sh
           mode=ReleaseFast; build ReleaseFast-FastC WITTY_X=1
           mode=ReleaseFast; build ReleaseFast-C WITTY_BACKEND=c
           mode=Debug; build Debug-C WITTY_BACKEND=c
