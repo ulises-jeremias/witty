@@ -45,8 +45,8 @@ jobs:
         run: |
           build() {
             label=$1; shift
-            /usr/bin/time -f "Witty $label %e" env "$@" bash .github/scripts/ci-build.sh install -Doptimize=$mode
-            "$RUNNER_TEMP/witty/bin/witty" --version | head -1
+            /usr/bin/time -f "Witty $label %e" env "$@" bash .github/scripts/ci-build.sh install -Doptimize=$mode || echo "Witty $label FAILED"
+            "$RUNNER_TEMP/witty/bin/witty" --version | head -1 || true
             rm -rf "$RUNNER_TEMP/witty" .witty-build/native .witty-build/artifacts .witty-build/host .witty-build/generated
             find .witty-build -mindepth 1 -maxdepth 1 ! -name ui-modules -exec rm -rf {} +
           }
