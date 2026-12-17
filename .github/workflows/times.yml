@@ -1,0 +1,66 @@
+name: Desktop build times
+on:
+  push:
+    branches: [perf/desktop-build]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      VFLAGS: -cc clang
+      V_C_ERROR_BUG_REPORT_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Setup
+        run: |
+          lscpu
+          sudo apt-get update -qq
+          sudo apt-get install -y clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libxml2-utils blueprint-compiler
+          curl -fsSL --retry 3 https://deb.debian.org/debian/pool/main/b/blueprint-compiler/blueprint-compiler_0.16.0-3_all.deb -o /tmp/blue.deb
+          echo 'd04c8d2147ced3cf18dd0f2b197e9c328d4144b7e703eed83680d9a279294ff5  /tmp/blue.deb' | sha256sum -c
+          sudo dpkg -i /tmp/blue.deb
+          pip install ziglang==0.15.2
+          git clone -b v1.3.1 --depth 1 https://github.com/ghostty-org/ghostty "$RUNNER_TEMP/ghostty"
+          cd "$RUNNER_TEMP/ghostty"
+          python -m ziglang build --fetch || true
+      - name: V
+        run: |
+          mkdir "$RUNNER_TEMP/vc"
+          cd "$RUNNER_TEMP/vc"
+          git init -q -b master
+          git fetch -q --depth 1 https://github.com/vlang/vc dcf7c6cafab57381d087aa7d63de2e22e229cf6f
+          git reset -q --hard FETCH_HEAD
+          cd "$GITHUB_WORKSPACE"
+          # Bootstrap the pinned V (the first make) from the matching vc.
+          sed -i '0,/^  make -C/s//  cp -r "$RUNNER_TEMP\/vc" "$v_root\/vc"\n  make -o latest_vc -C/' .github/scripts/install-v.sh
+          bash .github/scripts/install-v.sh
+          bash .github/scripts/install-ui.sh
+      - name: Witty
+        env:
+          WITTY_BUILD_VERBOSE: '1'
+        run: |
+          build() {
+            label=$1; shift
+            /usr/bin/time -f "Witty $label %e" env "$@" bash .github/scripts/ci-build.sh install -Doptimize=$mode
+            "$RUNNER_TEMP/witty/bin/witty" --version | head -1
+            rm -rf "$RUNNER_TEMP/witty" .witty-build/native .witty-build/artifacts .witty-build/host .witty-build/generated
+            find .witty-build -mindepth 1 -maxdepth 1 ! -name ui-modules -exec rm -rf {} +
+          }
+          mode=Debug; build Debug-FastC WITTY_X=1
+          mode=ReleaseFast; build ReleaseFast-FastC WITTY_X=1
+          mode=ReleaseFast; build ReleaseFast-C WITTY_BACKEND=c
+          mode=Debug; build Debug-C WITTY_BACKEND=c
+      - name: Ghostty
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/ghostty"
+          for mode in Debug ReleaseFast; do
+            /usr/bin/time -f "Ghostty $mode %e" python -m ziglang build -Doptimize=$mode -Demit-docs=false -fno-sys=gtk4-layer-shell
+            zig-out/bin/ghostty --version | head -1
+            mv .zig-cache "../cache-zig-$mode"
+            mv zig-out "../ghostty-$mode"
+          done
