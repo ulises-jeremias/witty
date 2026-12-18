@@ -40,6 +40,61 @@ jobs:
           EOF
           chmod +x "$RUNNER_TEMP/fastc-wrap"
           /usr/bin/time -f 'full debug build %e s' env FASTC="$RUNNER_TEMP/fastc-wrap" bash .github/scripts/ci-build.sh install -Doptimize=Debug
+      - name: Link experiments
+        run: |
+          eval "set -- $(cat "$RUNNER_TEMP/fastc-args")"
+          tcc_dir="$(dirname "$FASTC")/thirdparty/tcc"
+          keep="$RUNNER_TEMP/keep"; mkdir -p "$keep"
+          mv "$tcc_dir/tcc.exe" "$tcc_dir/tcc.real"
+          cat > "$tcc_dir/tcc.exe" <<EOF
+          #!/usr/bin/env bash
+          link=1
+          for a in "\$@"; do [[ "\$a" == -c ]] && link=0; done
+          if [[ \$link == 1 ]]; then
+            : > "$keep/link.args"
+            for a in "\$@"; do
+              if [[ "\$a" == *.o && -f "\$a" ]]; then cp "\$a" "$keep/"; a="$keep/\$(basename "\$a")"; fi
+              printf '%s\0' "\$a" >> "$keep/link.args"
+            done
+          fi
+          start=\$(date +%s%N)
+          "$tcc_dir/tcc.real" "\$@"; rc=\$?
+          echo "tcc \$(( (\$(date +%s%N) - start) / 1000000 )) ms link=\$link" >&2
+          exit \$rc
+          EOF
+          chmod +x "$tcc_dir/tcc.exe"
+          VEXE="$FASTC" VFLAGS= FASTC_BENCH_PHASES=1 "$FASTC" "$@" 2>&1 | grep -E '^tcc |linked|units_compiled'
+          mv "$tcc_dir/tcc.real" "$tcc_dir/tcc.exe"
+          mapfile -d '' largs < "$keep/link.args"
+          printf '%s\n' "${largs[@]}" | grep -v '^-L\|^-I' | head -100
+          out="$RUNNER_TEMP/linked"
+          run() { local l=$1; shift; /usr/bin/time -f "$l: %e s, max RSS %M KB" "$tcc_dir/tcc.exe" "$@" || echo "$l FAILED"; }
+          fix_out() { local r=() n=0; for a in "$@"; do if [[ $n == 1 ]]; then r+=("$out"); n=0; continue; fi; [[ "$a" == -o ]] && n=1; r+=("$a"); done; printf '%s\0' "${r[@]}"; }
+          mapfile -d '' base < <(fix_out "${largs[@]}")
+          run as-is "${base[@]}"
+          run as-is-again "${base[@]}"
+          # Archives without debug info.
+          mkdir -p "$RUNNER_TEMP/nodebug"
+          nd=(); archives=()
+          for a in "${base[@]}"; do
+            if [[ "$a" == *.a && -f "$a" ]]; then
+              archives+=("$a"); c="$RUNNER_TEMP/nodebug/$(basename "$a")"; objcopy --strip-debug "$a" "$c"; nd+=("$c")
+            else nd+=("$a"); fi
+          done
+          ls -la "${archives[@]}" | awk '{print $5, $9}'
+          du -ch "${archives[@]}" | tail -1; du -ch "$RUNNER_TEMP"/nodebug/*.a | tail -1
+          run stripped-debug "${nd[@]}"
+          # Archives prelinked into one shared library.
+          so="$RUNNER_TEMP/libnative.so"
+          /usr/bin/time -f "prelink .so: %e s" clang++ -shared -o "$so" -Wl,--whole-archive "${archives[@]}" -Wl,--no-whole-archive -lstdc++ -lm || echo "prelink FAILED"
+          sl=()
+          for a in "${base[@]}"; do [[ "$a" == *.a && -f "$a" ]] || sl+=("$a"); done
+          sl+=("$so" "-Wl,-rpath,$RUNNER_TEMP")
+          run shared "${sl[@]}"
+          ldd "$out" | grep -c . || true
+          # Objects only (what part is the V program itself).
+          objs=(); for a in "${base[@]}"; do [[ "$a" == *.a ]] || objs+=("$a"); done
+          run no-archives "${objs[@]}" -Wl,--unresolved-symbols=ignore-all 2>&1 | tail -3
       - name: FastC rebuilds
         run: |
           eval "set -- $(cat "$RUNNER_TEMP/fastc-args")"
