@@ -1,0 +1,52 @@
+name: FastC Linux compile time
+on:
+  push:
+    branches: [perf/fastc-linux]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VFLAGS: -cc clang
+      V_C_ERROR_BUG_REPORT_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Setup
+        run: |
+          lscpu | head -20
+          sudo apt-get update -qq
+          sudo apt-get install -y clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libxml2-utils blueprint-compiler
+          curl -fsSL --retry 3 https://deb.debian.org/debian/pool/main/b/blueprint-compiler/blueprint-compiler_0.16.0-3_all.deb -o /tmp/blue.deb
+          echo 'd04c8d2147ced3cf18dd0f2b197e9c328d4144b7e703eed83680d9a279294ff5  /tmp/blue.deb' | sha256sum -c
+          sudo dpkg -i /tmp/blue.deb
+      - name: V
+        run: |
+          bash .github/scripts/install-v.sh
+          bash .github/scripts/install-ui.sh
+      - name: Full debug build
+        env:
+          WITTY_BUILD_VERBOSE: '1'
+        run: |
+          # Record the FastC command, and time it, inside the full build.
+          cat > "$RUNNER_TEMP/fastc-wrap" <<EOF
+          #!/usr/bin/env bash
+          printf '%q ' "\$@" > "$RUNNER_TEMP/fastc-args"
+          export VEXE="$FASTC" FASTC_BENCH_PHASES=1
+          /usr/bin/time -f 'fastc wall %e s, user %U s, sys %S s, max RSS %M KB' "$FASTC" "\$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/fastc-wrap"
+          /usr/bin/time -f 'full debug build %e s' env FASTC="$RUNNER_TEMP/fastc-wrap" bash .github/scripts/ci-build.sh install -Doptimize=Debug
+      - name: FastC rebuilds
+        run: |
+          eval "set -- $(cat "$RUNNER_TEMP/fastc-args")"
+          label() { local l=$1; shift; echo "::group::$l"; VEXE="$FASTC" VFLAGS= FASTC_BENCH_PHASES=1 /usr/bin/time -f "$l: wall %e s, user %U s, sys %S s" "$FASTC" "$@" 2>&1 | tail -70; echo "::endgroup::"; }
+          label warm "$@"
+          label warm2 "$@"
+          sed -i 's/reached app dispatch/reached the app dispatch/' core/app.v
+          label edited "$@"
+          sed -i 's/reached the app dispatch/reached app dispatch/' core/app.v
+          label edited-again "$@"
