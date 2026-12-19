@@ -44,7 +44,7 @@ make FASTC=/path/to/vfast
 make fastc FASTC=/path/to/vfast   # standalone macOS debug executable with compiler timings
 ```
 
-Builds are incremental: the build tool, native libraries, generators and host tools are rebuilt only when their sources, flags or compiler change, so the first build takes longest. `make fastc` prints compiler timings and statistics, and reuses the native libraries of its previous build without checking them; set `WITTY_REFRESH_NATIVE=1` to rebuild them after changing native sources, shaders or toolchains. If the Metal compiler is unavailable, `WITTY_USE_PREBUILT_METALLIB=1` explicitly reuses an existing matching `.witty-build/native/witty.metallib`.
+Builds are incremental: the build tool, native libraries, generators and host tools are rebuilt only when their sources, flags or compiler change, so the first build takes longest. FastC also keeps the generated C of each source file and, on macOS, the TinyCC object of each of the twelve translation units, so after an edit inside a function only that file's C and its unit are compiled again. `make fastc` prints compiler timings and statistics, and reuses the native libraries of its previous build without checking them; set `WITTY_REFRESH_NATIVE=1` to rebuild them after changing native sources, shaders or toolchains. If the Metal compiler is unavailable, `WITTY_USE_PREBUILT_METALLIB=1` explicitly reuses an existing matching `.witty-build/native/witty.metallib`.
 
 ## Building for Vinix
 
