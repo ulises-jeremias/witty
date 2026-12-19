@@ -12,6 +12,24 @@ pub mut:
 	link_flags     []string
 	compiler_flags []string
 	defines        []string
+	// entry_points are the functions that V calls in system libraries installed only as
+	// static archives; a shared library holding those archives must keep them.
+	entry_points []string
+}
+
+// c_functions_declared lists the C functions with `prefix` that a V file declares.
+fn c_functions_declared(path string, prefix string) ![]string {
+	mut names := []string{}
+	for line in os.read_lines(path)! {
+		at := line.index('fn C.${prefix}') or { continue }
+		start := at + 'fn C.'.len
+		mut end := start
+		for end < line.len && (line[end].is_letter() || line[end].is_digit() || line[end] == `_`) {
+			end++
+		}
+		names << line[start..end]
+	}
+	return names
 }
 
 // V bindings need C declarations even when the selected backend removes the
@@ -206,6 +224,8 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 						deps.link_flags << '-l' + library
 					}
 				}
+				deps.entry_points << c_functions_declared(os.join_path(d.cfg.root, 'glslang',
+					'glslang.v'), 'glslang_')!
 			}
 		}
 	}

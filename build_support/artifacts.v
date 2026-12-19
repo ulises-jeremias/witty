@@ -192,7 +192,7 @@ fn (d Driver) links_native_shared_library() bool {
 // library and the link flags that the executable still needs.
 fn (d Driver) native_shared_library(deps NativeDeps) !(string, []string) {
 	output := os.join_path(d.native_dir(), 'libwitty-native.so')
-	mut archives := deps.archives.clone()
+	mut static_libraries := []string{}
 	mut dynamic_flags := []string{}
 	for flag in deps.link_flags {
 		if flag.starts_with('-l') && flag.len > 2 {
@@ -200,7 +200,7 @@ fn (d Driver) native_shared_library(deps NativeDeps) !(string, []string) {
 			if d.system_library_path(name + '.so') == '' {
 				static_path := d.system_library_path(name + '.a')
 				if static_path != '' {
-					archives << static_path
+					static_libraries << static_path
 					continue
 				}
 			}
@@ -209,10 +209,20 @@ fn (d Driver) native_shared_library(deps NativeDeps) !(string, []string) {
 	}
 	mut command := [d.cfg.target_tool('CXX', 'clang++')]
 	command << d.cfg.sdk_arguments()!
-	command << ['-shared', '-o', output, '-Wl,--whole-archive']
-	command << archives
+	command << ['-shared', '-o', output]
+	// The static system libraries contribute the objects that the functions V calls need,
+	// as in an executable link; whole archives would also clash where two of them carry the
+	// same object, as Ubuntu's glslang and SPVRemapper do.
+	for entry_point in deps.entry_points {
+		command << '-Wl,--undefined=' + entry_point
+	}
+	command << '-Wl,--whole-archive'
+	command << deps.archives
 	command << '-Wl,--no-whole-archive'
+	command << static_libraries
 	command << dynamic_flags
+	mut archives := deps.archives.clone()
+	archives << static_libraries
 	if !is_current(output, command.join('\n')) {
 		forget_record(output)
 		checked_process(d.cfg.root, command)!
