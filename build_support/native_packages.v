@@ -111,8 +111,88 @@ pub fn (d Driver) compile_native(name string, root string, sources []string, opt
 	for command in commands {
 		forget_record(command_output(command))
 	}
+	plan := NativeLibraryPlan{
+		archive:         archive
+		objects:         objects
+		all_commands:    all_commands
+		commands:        commands
+		library_command: library_command
+	}
+	mut batch := unsafe { &NativeBatch(native_batch) }
+	if batch.active {
+		// The compiles run with those of the other libraries in flush_native_batch.
+		batch.plans << plan
+		return archive
+	}
 	checked_processes(d.cfg.root, commands)!
-	for command in commands {
+	return d.finish_native_library(plan)
+}
+
+// NativeLibraryPlan is a static library whose stale objects are still to be compiled.
+struct NativeLibraryPlan {
+	archive         string
+	objects         []string
+	all_commands    [][]string
+	commands        [][]string
+	library_command string
+}
+
+@[heap]
+struct NativeBatch {
+mut:
+	active bool
+	plans  []NativeLibraryPlan
+}
+
+// While a batch is active, compile_native only plans each library; flush_native_batch
+// then compiles the objects of every library at once, so the CPUs stay busy past the
+// end of a library with few large sources.
+const native_batch = &NativeBatch{}
+
+fn begin_native_batch() {
+	mut batch := unsafe { &NativeBatch(native_batch) }
+	batch.active = true
+	batch.plans.clear()
+}
+
+fn (d Driver) flush_native_batch() ! {
+	mut batch := unsafe { &NativeBatch(native_batch) }
+	batch.active = false
+	plans := batch.plans.clone()
+	batch.plans.clear()
+	mut commands := [][]string{}
+	for plan in plans {
+		commands << plan.commands
+	}
+	// The largest sources start first, so none of them is left to run alone at the end.
+	commands.sort_with_compare(fn (a &[]string, b &[]string) int {
+		sa := native_source_size(*a)
+		sb := native_source_size(*b)
+		return if sa > sb { -1 } else if sa < sb { 1 } else { 0 }
+	})
+	checked_processes(d.cfg.root, commands)!
+	for plan in plans {
+		d.finish_native_library(plan)!
+	}
+}
+
+fn native_source_size(command []string) i64 {
+	for index, arg in command {
+		if arg == '-c' && index + 1 < command.len {
+			return i64(os.file_size(command[index + 1]))
+		}
+	}
+	return 0
+}
+
+// finish_native_library records the compiled objects and archives them.
+fn (d Driver) finish_native_library(plan NativeLibraryPlan) !string {
+	archive := plan.archive
+	objects := plan.objects
+	all_commands := plan.all_commands
+	library_command := plan.library_command
+	library_record := archive + '.library'
+	for command in plan.commands {
 		output := command_output(command)
 		mut inputs := [resolve_executable(command[0])!]
 		inputs << depfile_inputs(os.read_file(output + '.d') or { '' })

@@ -60,6 +60,17 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 	mut deps := NativeDeps{}
 	d.generate_unicode_tables()!
 	deps.defines << 'generated_unicode_tables'
+	if !vt_only {
+		// The frame data generator links its own copy of zlib as soon as it is compiled,
+		// so it runs before the native libraries are batched.
+		frames := d.frame_data()!
+		generated := d.cache_path('generated', 'framedata.compressed')
+		if frames != generated {
+			os.mkdir_all(os.dir(generated))!
+			copy_if_changed(frames, generated)!
+		}
+	}
+	begin_native_batch()
 	if d.cfg.simd {
 		deps.archives << d.build_simd(cxx)!
 		for name, pkg in {
@@ -75,16 +86,11 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 	// terminal/page_pool_allocator.h reserves pages with NtAllocateVirtualMemory.
 	if d.cfg.target.os == 'windows' { deps.link_flags << '-lntdll' }
 	if vt_only {
+		d.flush_native_batch()!
 		// terminal/string_map imports oniguruma, whose bridge includes
 		// oniguruma.h even under -d no_oniguruma; stage the pinned headers.
 		if !d.cfg.system_libraries['oniguruma'] { d.native_package('oniguruma')! }
 		return deps
-	}
-	frames := d.frame_data()!
-	generated := d.cache_path('generated', 'framedata.compressed')
-	if frames != generated {
-		os.mkdir_all(os.dir(generated))!
-		copy_if_changed(frames, generated)!
 	}
 	deps.defines << 'generated_framedata'
 	if d.cfg.renderer == 'metal' {
@@ -193,6 +199,7 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 		deps.archives << d.compile_native('intl', native_libintl.source_root(d.cfg.root),
 			native_libintl.sources[..], cc, native_libintl.flags(d.cfg.root))!
 	}
+	d.flush_native_batch()!
 	d.generate_help_strings()!
 	deps.defines << 'generated_help_strings'
 	return deps
@@ -242,6 +249,11 @@ pub fn (d Driver) build_simd(options NativeCompileOptions) ![]string {
 	mut flags := include.clone()
 	flags << '-std=c++17'
 	if d.cfg.target.arch == 'x86_64' { flags << ['-DHWY_DISABLED_TARGETS=472', '-Wno-psabi'] }
+	if d.cfg.mode == .debug {
+		// Debug builds compile the SIMD kernels for the baseline target only, instead of
+		// once per instruction set; dynamic dispatch then selects that one.
+		flags << '-DHWY_COMPILE_ONLY_STATIC=1'
+	}
 	mut result := [
 		d.compile_native('witty-simd', root, ['simd/base64.cpp', 'simd/codepoint_width.cpp',
 			'simd/index_of.cpp', 'simd/vt.cpp'], options, flags)!,
