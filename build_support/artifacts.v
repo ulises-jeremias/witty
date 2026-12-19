@@ -154,10 +154,10 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 		// TinyCC spent about 20 s of every Linux build linking the static archives, which
 		// hold glslang, SPIRV-Cross and HarfBuzz with debug information. They change
 		// rarely, so they are linked into one shared library once.
-		library := d.native_shared_library(deps)!
+		library, dynamic_flags := d.native_shared_library(deps)!
 		args << ['-ldflags', compiler_argument(library), '-ldflags',
 			compiler_argument('-Wl,-rpath=' + os.dir(library))]
-		for flag in deps.link_flags {
+		for flag in dynamic_flags {
 			args << ['-ldflags', compiler_argument(flag)]
 		}
 		return args
@@ -187,22 +187,56 @@ fn (d Driver) links_native_shared_library() bool {
 }
 
 // native_shared_library links every native archive into one shared library, unless the
-// previous link had the same command and archives.
-fn (d Driver) native_shared_library(deps NativeDeps) !string {
+// previous link had the same command and archives. System libraries that are only
+// installed as static archives, such as Ubuntu's glslang, go into it too. It returns the
+// library and the link flags that the executable still needs.
+fn (d Driver) native_shared_library(deps NativeDeps) !(string, []string) {
 	output := os.join_path(d.native_dir(), 'libwitty-native.so')
+	mut archives := deps.archives.clone()
+	mut dynamic_flags := []string{}
+	for flag in deps.link_flags {
+		if flag.starts_with('-l') && flag.len > 2 {
+			name := flag[2..]
+			if d.system_library_path(name + '.so') == '' {
+				static_path := d.system_library_path(name + '.a')
+				if static_path != '' {
+					archives << static_path
+					continue
+				}
+			}
+		}
+		dynamic_flags << flag
+	}
 	mut command := [d.cfg.target_tool('CXX', 'clang++')]
 	command << d.cfg.sdk_arguments()!
 	command << ['-shared', '-o', output, '-Wl,--whole-archive']
-	command << deps.archives
+	command << archives
 	command << '-Wl,--no-whole-archive'
-	command << deps.link_flags
-	if is_current(output, command.join('\n')) {
-		return output
+	command << dynamic_flags
+	if !is_current(output, command.join('\n')) {
+		forget_record(output)
+		checked_process(d.cfg.root, command)!
+		save_record(output, command.join('\n'), archives)!
 	}
-	forget_record(output)
-	checked_process(d.cfg.root, command)!
-	save_record(output, command.join('\n'), deps.archives)!
-	return output
+	return output, dynamic_flags
+}
+
+// system_library_path finds `lib<name>` where the C++ compiler's linker would: `name` ends
+// with `.a` or `.so`, or is bare, which finds either.
+fn (d Driver) system_library_path(name string) string {
+	if !name.ends_with('.a') && !name.ends_with('.so') {
+		shared := d.system_library_path(name + '.so')
+		return if shared != '' { shared } else { d.system_library_path(name + '.a') }
+	}
+	file := 'lib' + name
+	result := run_process(d.cfg.root, [d.cfg.target_tool('CXX', 'clang++'), '-print-file-name=' + file]) or {
+		return ''
+	}
+	path := result.output.trim_space()
+	if path == file || !os.is_abs_path(path) || !os.is_file(path) {
+		return ''
+	}
+	return path
 }
 
 // compile_vt_object compiles and links libwitty-vt. It runs while the app builds, so it

@@ -198,6 +198,15 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 				deps.link_flags << checked_process(d.cfg.root, ['pkg-config', '--libs', package])!.trim_space().split(' ').filter(it.len > 0)
 				deps.compiler_flags << checked_process(d.cfg.root, ['pkg-config', '--cflags', package])!.trim_space().split(' ').filter(it.len > 0)
 			}
+			if name == 'glslang' && d.cfg.target.os == 'linux' {
+				// A static glslang optimizes SPIR-V with SPIRV-Tools, which its pkg-config file
+				// does not name on Ubuntu.
+				for library in ['SPIRV', 'SPIRV-Tools-opt', 'SPIRV-Tools'] {
+					if '-l' + library !in deps.link_flags && d.system_library_path(library) != '' {
+						deps.link_flags << '-l' + library
+					}
+				}
+			}
 		}
 	}
 	if d.cfg.target.darwin() && d.cfg.i18n {
