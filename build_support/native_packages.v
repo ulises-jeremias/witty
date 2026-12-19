@@ -315,6 +315,10 @@ pub fn (d Driver) build_freetype(options NativeCompileOptions) !string {
 }
 
 pub fn (d Driver) build_harfbuzz(options NativeCompileOptions) !string {
+	target := d.prebuilt_harfbuzz_target()
+	if target != '' {
+		return d.prebuilt_harfbuzz(target)
+	}
 	root := d.native_package('harfbuzz')!
 	mut flags := ['-I' + os.join_path(root, 'src'), '-DHAVE_STDBOOL_H']
 	if d.cfg.target.os != 'windows' {

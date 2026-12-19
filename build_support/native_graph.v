@@ -36,11 +36,17 @@ fn c_functions_declared(path string, prefix string) ![]string {
 // corresponding function bodies. Stage the original public headers separately
 // from choosing which native libraries to compile and link.
 fn (d Driver) stage_native_headers() ! {
+	prebuilt := !d.cfg.system_libraries['harfbuzz'] && d.prebuilt_harfbuzz_target() != ''
 	for name in ['freetype', 'harfbuzz', 'fontconfig', 'oniguruma'] {
+		if name == 'harfbuzz' && prebuilt { continue }
 		if !d.cfg.system_libraries[name] { d.native_package(name)! }
 	}
 	if d.cfg.system_libraries['harfbuzz'] { return }
-	hb := os.join_path(d.cache_path('deps', 'harfbuzz'), 'src')
+	hb := if prebuilt {
+		d.prebuilt_harfbuzz_include()!
+	} else {
+		os.join_path(d.cache_path('deps', 'harfbuzz'), 'src')
+	}
 	include := d.cache_path('include', 'harfbuzz')
 	os.mkdir_all(include)!
 	for name in os.ls(hb)! {
