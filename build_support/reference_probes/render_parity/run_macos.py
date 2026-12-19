@@ -812,8 +812,11 @@ def main():
     parser.add_argument("witty", type=Path, help="path to the Witty executable")
     parser.add_argument("--output", type=Path, help="new directory for screenshots, logs, and the report")
     parser.add_argument("--settle-seconds", type=float, default=1.1)
-    parser.add_argument("--fixture", choices=references.keys(), action="append",
-                        help="run a specific fixture, including optional application cases")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--fixture", choices=references.keys(), action="append",
+                           help="run a specific fixture, including optional application cases")
+    selection.add_argument("--all-fixtures", action="store_true",
+                           help="compare every recorded frame, including interactive, tmux and Neovim cases")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("run on macOS")
@@ -829,7 +832,9 @@ def main():
     optional_fixtures.update(RELOAD_STEPS)
     optional_fixtures.update(TERMINAL_COLOR_RELOAD_CASES)
     default_fixtures = [name for name in references if name not in optional_fixtures]
-    selected = {name: references[name] for name in args.fixture or default_fixtures}
+    selected = references if args.all_fixtures else {
+        name: references[name] for name in args.fixture or default_fixtures
+    }
     programs = {}
     for program, fixtures in OPTIONAL_APPLICATIONS.items():
         if not any(name in selected for name in fixtures):

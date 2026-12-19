@@ -200,6 +200,17 @@ pub fn init_config(root string, args []string) !Config {
 	else if target.os == 'linux' && target.arch == host_target().arch && os.getenv_opt('IN_NIX_SHELL') != none {
 		patch_rpath = os.getenv_opt('LD_LIBRARY_PATH')
 	}
+	if target.os == 'linux' && target.abi != 'musl' && target.arch == host_target().arch
+		&& mode == .debug && !system_package && os.getenv('WITTY_BUNDLED_LIBRARIES') != '1' {
+		// Development builds on Linux use the installed libraries that pkg-config finds,
+		// instead of compiling their bundled sources: most of a clean build otherwise.
+		// Release builds keep the bundled versions; -fno-sys=NAME keeps one bundled.
+		for lib, packages in linux_system_library_packages {
+			if lib !in system_libraries && system_library_available(root, lib, packages) {
+				system_libraries[lib] = true
+			}
+		}
+	}
 	for lib in ['freetype', 'harfbuzz', 'fontconfig', 'libxml2', 'libpng', 'zlib', 'oniguruma'] {
 		if lib !in system_libraries { system_libraries[lib] = !target.darwin() && system_package }
 	}
@@ -231,6 +242,46 @@ pub fn init_config(root string, args []string) !Config {
 
 pub fn (cfg Config) retarget(target Target) Config { return Config{...cfg, target: target} }
 pub fn (cfg Config) change_entrypoint(entrypoint Entrypoint) Config { return Config{...cfg, entrypoint: entrypoint} }
+
+// linux_system_library_packages are the pkg-config packages of each native library that
+// a build can take from the system.
+const linux_system_library_packages = {
+	'freetype':    ['freetype2']
+	'harfbuzz':    ['harfbuzz']
+	'fontconfig':  ['fontconfig']
+	'libpng':      ['libpng']
+	'zlib':        ['zlib']
+	'oniguruma':   ['oniguruma']
+	'glslang':     ['glslang', 'glslang-default-resource-limits']
+	'spirv-cross': ['spirv-cross-c-shared']
+	'simdutf':     ['simdutf']
+	'highway':     ['libhwy']
+}
+
+// system_library_available reports whether pkg-config finds every package of lib. Ubuntu
+// ships glslang's default resource limits library without its pkg-config file.
+fn system_library_available(root string, lib string, packages []string) bool {
+	for package in packages {
+		if pkg_config_exists(root, package) {
+			continue
+		}
+		if package != 'glslang-default-resource-limits' {
+			return false
+		}
+		libdir := (run_process(root, ['pkg-config', '--variable=libdir', 'glslang']) or {
+			return false
+		}).output.trim_space()
+		if !['so', 'a'].any(os.exists(os.join_path(libdir, 'libglslang-default-resource-limits.${it}'))) {
+			return false
+		}
+	}
+	return true
+}
+
+fn pkg_config_exists(root string, package string) bool {
+	result := run_process(root, ['pkg-config', '--exists', package]) or { return false }
+	return result.exit_code == 0
+}
 
 pub fn (cfg Config) options(artifact Artifact) ![]string {
 	mut args := compile_options(cfg.root, cfg.mode, artifact, cfg.version)!

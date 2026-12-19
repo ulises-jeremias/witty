@@ -71,6 +71,13 @@ The probe runs Witty's screenshot command in a hidden window without taking keyb
 
 Prefix the command with `nice -n 15` to run it at lower CPU priority.
 
+To compare every frame in the macOS reference table, including live input and application fixtures, put tmux 3.8 and Neovim 0.12.6 on `PATH` and install the Xcode command-line tools. Use the standalone build so the input probe can load its helper library.
+
+```sh
+python3 build_support/reference_probes/render_parity/run_macos.py \
+  .witty-build/artifacts/witty --all-fixtures
+```
+
 Run the foreground probes for link previews, splits, scrollbar dragging, Find, and window presentation in a separate macOS session or on a dedicated Mac. They open windows for the compositor to capture, and some make a test window active.
 
 The foreground link-preview probe runs in a macOS desktop session with the Xcode command-line tools and Pillow. Pass a standalone Witty build and the executable from the Ghostty app bundle.

@@ -19,7 +19,7 @@ jobs:
         run: |
           lscpu
           sudo apt-get update -qq
-          sudo apt-get install -y clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libxml2-utils blueprint-compiler
+          sudo apt-get install -y clang pkg-config gettext libfreetype-dev libharfbuzz-dev libfontconfig-dev libonig-dev libpng-dev zlib1g-dev glslang-dev libspirv-cross-c-shared-dev libhwy-dev libglib2.0-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libgl1-mesa-dri libgtk-4-dev libadwaita-1-dev libxml2-utils blueprint-compiler
           curl -fsSL --retry 3 https://deb.debian.org/debian/pool/main/b/blueprint-compiler/blueprint-compiler_0.16.0-3_all.deb -o /tmp/blue.deb
           echo 'd04c8d2147ced3cf18dd0f2b197e9c328d4144b7e703eed83680d9a279294ff5  /tmp/blue.deb' | sha256sum -c
           sudo dpkg -i /tmp/blue.deb
@@ -73,3 +73,8 @@ jobs:
             mv .zig-cache "../cache-zig-$mode"
             mv zig-out "../ghostty-$mode"
           done
+          # Ghostty's Debug build with the same libraries from the system as Witty's.
+          rm -rf .zig-cache zig-out
+          /usr/bin/time -f "Ghostty Debug-sys %e" python -m ziglang build -Doptimize=Debug -Demit-docs=false -fno-sys=gtk4-layer-shell \
+            -fsys=freetype -fsys=harfbuzz -fsys=fontconfig -fsys=libpng -fsys=zlib -fsys=oniguruma -fsys=glslang -fsys=spirv-cross \
+            || echo "Ghostty Debug-sys FAILED"

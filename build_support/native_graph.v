@@ -12,6 +12,24 @@ pub mut:
 	link_flags     []string
 	compiler_flags []string
 	defines        []string
+	// entry_points are the functions that V calls in system libraries installed only as
+	// static archives; a shared library holding those archives must keep them.
+	entry_points []string
+}
+
+// c_functions_declared lists the C functions with `prefix` that a V file declares.
+fn c_functions_declared(path string, prefix string) ![]string {
+	mut names := []string{}
+	for line in os.read_lines(path)! {
+		at := line.index('fn C.${prefix}') or { continue }
+		start := at + 'fn C.'.len
+		mut end := start
+		for end < line.len && (line[end].is_letter() || line[end].is_digit() || line[end] == `_`) {
+			end++
+		}
+		names << line[start..end]
+	}
+	return names
 }
 
 // V bindings need C declarations even when the selected backend removes the
@@ -60,6 +78,17 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 	mut deps := NativeDeps{}
 	d.generate_unicode_tables()!
 	deps.defines << 'generated_unicode_tables'
+	if !vt_only {
+		// The frame data generator links its own copy of zlib as soon as it is compiled,
+		// so it runs before the native libraries are batched.
+		frames := d.frame_data()!
+		generated := d.cache_path('generated', 'framedata.compressed')
+		if frames != generated {
+			os.mkdir_all(os.dir(generated))!
+			copy_if_changed(frames, generated)!
+		}
+	}
+	begin_native_batch()
 	if d.cfg.simd {
 		deps.archives << d.build_simd(cxx)!
 		for name, pkg in {
@@ -75,16 +104,11 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 	// terminal/page_pool_allocator.h reserves pages with NtAllocateVirtualMemory.
 	if d.cfg.target.os == 'windows' { deps.link_flags << '-lntdll' }
 	if vt_only {
+		d.flush_native_batch()!
 		// terminal/string_map imports oniguruma, whose bridge includes
 		// oniguruma.h even under -d no_oniguruma; stage the pinned headers.
 		if !d.cfg.system_libraries['oniguruma'] { d.native_package('oniguruma')! }
 		return deps
-	}
-	frames := d.frame_data()!
-	generated := d.cache_path('generated', 'framedata.compressed')
-	if frames != generated {
-		os.mkdir_all(os.dir(generated))!
-		copy_if_changed(frames, generated)!
 	}
 	deps.defines << 'generated_framedata'
 	if d.cfg.renderer == 'metal' {
@@ -184,8 +208,24 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 			 }
 			deps.defines << 'system_' + name.replace('-', '_')
 			for package in packages {
+				if package == 'glslang-default-resource-limits' && !pkg_config_exists(d.cfg.root, package) {
+					// Distributions such as Ubuntu ship the library without its pkg-config file.
+					deps.link_flags << '-lglslang-default-resource-limits'
+					continue
+				}
 				deps.link_flags << checked_process(d.cfg.root, ['pkg-config', '--libs', package])!.trim_space().split(' ').filter(it.len > 0)
 				deps.compiler_flags << checked_process(d.cfg.root, ['pkg-config', '--cflags', package])!.trim_space().split(' ').filter(it.len > 0)
+			}
+			if name == 'glslang' && d.cfg.target.os == 'linux' {
+				// A static glslang optimizes SPIR-V with SPIRV-Tools, which its pkg-config file
+				// does not name on Ubuntu.
+				for library in ['SPIRV', 'SPIRV-Tools-opt', 'SPIRV-Tools'] {
+					if '-l' + library !in deps.link_flags && d.system_library_path(library) != '' {
+						deps.link_flags << '-l' + library
+					}
+				}
+				deps.entry_points << c_functions_declared(os.join_path(d.cfg.root, 'glslang',
+					'glslang.v'), 'glslang_')!
 			}
 		}
 	}
@@ -193,6 +233,7 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 		deps.archives << d.compile_native('intl', native_libintl.source_root(d.cfg.root),
 			native_libintl.sources[..], cc, native_libintl.flags(d.cfg.root))!
 	}
+	d.flush_native_batch()!
 	d.generate_help_strings()!
 	deps.defines << 'generated_help_strings'
 	return deps
@@ -242,6 +283,11 @@ pub fn (d Driver) build_simd(options NativeCompileOptions) ![]string {
 	mut flags := include.clone()
 	flags << '-std=c++17'
 	if d.cfg.target.arch == 'x86_64' { flags << ['-DHWY_DISABLED_TARGETS=472', '-Wno-psabi'] }
+	if d.cfg.mode == .debug {
+		// Debug builds compile the SIMD kernels for the baseline target only, instead of
+		// once per instruction set; dynamic dispatch then selects that one.
+		flags << '-DHWY_COMPILE_ONLY_STATIC=1'
+	}
 	mut result := [
 		d.compile_native('witty-simd', root, ['simd/base64.cpp', 'simd/codepoint_width.cpp',
 			'simd/index_of.cpp', 'simd/vt.cpp'], options, flags)!,
@@ -250,6 +296,11 @@ pub fn (d Driver) build_simd(options NativeCompileOptions) ![]string {
 		mut utf_flags := include.clone()
 		utf_flags << ['-DSIMDUTF_IMPLEMENTATION_ICELAKE=0', '-fno-sanitize=undefined',
 			'-fno-sanitize-trap=undefined']
+		if d.cfg.mode == .debug && d.cfg.target.arch == 'x86_64' {
+			// As with Highway, Debug builds compile one implementation instead of one per
+			// instruction set; this file otherwise takes longest of all native sources.
+			utf_flags << ['-DSIMDUTF_IMPLEMENTATION_HASWELL=0', '-DSIMDUTF_IMPLEMENTATION_WESTMERE=0']
+		}
 		if d.cfg.target.os == 'freebsd' || d.cfg.target.abi == 'musl' { utf_flags << '-fPIC' }
 		result << d.compile_native('simdutf', root, ['simdutf/simdutf.cpp'], options, utf_flags)!
 	}
