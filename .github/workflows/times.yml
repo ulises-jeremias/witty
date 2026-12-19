@@ -43,6 +43,16 @@ jobs:
             find .witty-build -mindepth 1 -maxdepth 1 ! -name ui-modules -exec rm -rf {} +
           }
           mode=Debug; build Debug-FastC WITTY_X=1
+          # The development loop: after a Debug build, change one string literal and
+          # rebuild with `make`, three times.
+          make V="$(command -v v)" > /dev/null 2>&1 || make V="$(command -v v)"
+          for i in 1 2 3; do
+            sed -i "702s/reached app dispatch[^']*'/reached app dispatch edit $i'/" core/app.v
+            /usr/bin/time -f "Witty Debug-FastC-edit %e" make V="$(command -v v)" > /dev/null || echo "Witty Debug-FastC-edit FAILED"
+          done
+          git checkout core/app.v
+          rm -rf v-out .witty-build/native .witty-build/artifacts .witty-build/host .witty-build/generated
+          find .witty-build -mindepth 1 -maxdepth 1 ! -name ui-modules -exec rm -rf {} +
           mode=ReleaseFast; build ReleaseFast-FastC WITTY_X=1
           mode=ReleaseFast; build ReleaseFast-C WITTY_BACKEND=c
           mode=Debug; build Debug-C WITTY_BACKEND=c
@@ -53,6 +63,13 @@ jobs:
           for mode in Debug ReleaseFast; do
             /usr/bin/time -f "Ghostty $mode %e" python -m ziglang build -Doptimize=$mode -Demit-docs=false -fno-sys=gtk4-layer-shell
             zig-out/bin/ghostty --version | head -1
+            if [ "$mode" = Debug ]; then
+              for i in 1 2 3; do
+                sed -i "59s/Performance will be very poor[^\"]*\"/Performance will be very poor $i\"/" src/main_ghostty.zig
+                /usr/bin/time -f "Ghostty Debug-edit %e" python -m ziglang build -Doptimize=Debug -Demit-docs=false -fno-sys=gtk4-layer-shell
+              done
+              git checkout src/main_ghostty.zig
+            fi
             mv .zig-cache "../cache-zig-$mode"
             mv zig-out "../ghostty-$mode"
           done
