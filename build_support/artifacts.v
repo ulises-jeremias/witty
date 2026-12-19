@@ -294,7 +294,15 @@ pub fn (d Driver) build_vt() !string {
 // a thread while `while_compiling` (the app build) runs, after the native libraries and
 // sources are prepared on this thread.
 fn (d Driver) build_vt_overlapped(background bool, while_compiling ...fn () !) !string {
-	deps := d.build_native_dependencies(true)!
+	mut batch := unsafe { &NativeBatch(native_batch) }
+	// In the background, libwitty-vt compiles while `while_compiling` builds the native
+	// libraries: its compile only names them, and its link follows that work.
+	batch.discard = background
+	deps := d.build_native_dependencies(true) or {
+		batch.discard = false
+		return err
+	}
+	batch.discard = false
 	mut files := ['lib_vt.v', 'lib_vt_c.v']
 	if d.cfg.target.wasm() { files << 'lib_allocator_wasm32.v' }
 	source := d.stage_sources('vt', files)!
@@ -318,7 +326,7 @@ fn (d Driver) build_vt_overlapped(background bool, while_compiling ...fn () !) !
 		object := output + '.o'
 		args << ['-is_o', '-cflags', '-fPIC', '-o', object, source]
 		if background {
-			worker := spawn d.compile_vt_object(args, object, output, deps)
+			worker := spawn d.cached_v_compile(args, object, map[string]string{})
 			mut work_error := ''
 			for work in while_compiling {
 				work() or {
@@ -326,8 +334,9 @@ fn (d Driver) build_vt_overlapped(background bool, while_compiling ...fn () !) !
 					break
 				}
 			}
-			linked = worker.wait()!
+			worker.wait()!
 			if work_error != '' { return error(work_error) }
+			linked = d.link_library(object, output, deps, true)!
 		} else {
 			linked = d.compile_vt_object(args, object, output, deps)!
 		}
