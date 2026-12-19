@@ -75,9 +75,9 @@ jobs:
             mv .zig-cache "../cache-zig-$mode"
             mv zig-out "../ghostty-$mode"
           done
-          # Ghostty's Debug build with Witty's system libraries, except HarfBuzz: Ghostty 1.3.1 needs a
-          # newer one than Ubuntu 24.04's.
+          # Ghostty's Debug build with Witty's system libraries, except HarfBuzz (Ghostty 1.3.1 needs a
+          # newer one than Ubuntu 24.04's) and glslang and SPIRV-Cross (Ubuntu's static glslang links libstdc++).
           rm -rf .zig-cache zig-out
           /usr/bin/time -f "Ghostty Debug-sys %e" python -m ziglang build -Doptimize=Debug -Demit-docs=false -fno-sys=gtk4-layer-shell \
-            -fsys=freetype -fsys=fontconfig -fsys=libpng -fsys=zlib -fsys=oniguruma -fsys=glslang -fsys=spirv-cross \
+            -fsys=freetype -fsys=fontconfig -fsys=libpng -fsys=zlib -fsys=oniguruma \
             || echo "Ghostty Debug-sys FAILED"
