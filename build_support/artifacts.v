@@ -69,6 +69,10 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 	}
 	if !d.tinycc(backend) {
 		args << ['-cc', if d.cfg.target.wasm() { os.getenv_opt('EMCC') or { 'emcc' } } else { d.cfg.target_tool('CC', 'clang') }]
+	} else {
+		// Twelve smaller TinyCC units instead of six: FastC keeps the objects of unchanged
+		// units, so an edit recompiles one small unit.
+		args << '-parallel-cc'
 	}
 	args << ['-d', 'managed_native']
 	if !d.cfg.target.wasm() && (artifact != .exe || d.cfg.app_runtime != 'ui2' || d.cfg.target.os == 'vinix') {
