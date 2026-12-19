@@ -31,7 +31,22 @@ pub fn (d Driver) cache_path(parts ...string) string {
 pub fn (d Driver) install_text(relative string, text string) ! {
 	path := os.join_path(d.cfg.prefix, relative)
 	os.mkdir_all(os.dir(path))!
-	os.write_file(path, text)!
+	write_if_changed(path, text)!
+}
+
+// tool_output returns what a host generator prints for `action`. The output depends only
+// on the generator, so it is kept until the generator is rebuilt.
+fn (d Driver) tool_output(tool string, action string) !string {
+	output := d.cache_path('resources', os.file_name(tool) + action.replace('+', '.') + '.out')
+	if is_current(output, action) {
+		return os.read_file(output)!
+	}
+	forget_record(output)
+	text := checked_process(d.cfg.root, [tool, action])!
+	os.mkdir_all(os.dir(output))!
+	write_if_changed(output, text)!
+	save_record(output, action, [tool])!
+	return text
 }
 
 pub fn (d Driver) install_file(source string, relative string) ! {
@@ -76,11 +91,11 @@ pub fn (d Driver) install_tree(source string, relative string, excluded_extensio
 // regardless of whether the optional source/termcap artifacts were selected.
 pub fn (d Driver) install_resources() ! {
 	tool := d.host_tool('witty-build-data', 'tools/build_data')!
-	info := checked_process(d.cfg.root, [tool, '+terminfo'])!
+	info := d.tool_output(tool, '+terminfo')!
 	share_dir := if d.cfg.target.os == 'freebsd' { 'site-terminfo' } else { 'terminfo' }
 	source := d.cache_path('resources', 'witty.terminfo')
 	os.mkdir_all(os.dir(source))!
-	os.write_file(source, info)!
+	write_if_changed(source, info)!
 	if d.cfg.emit_terminfo { d.install_file(source, 'share/${share_dir}/witty.terminfo')! }
 	if d.cfg.target.os != 'windows' {
 		if d.cfg.emit_termcap {
@@ -89,7 +104,11 @@ pub fn (d Driver) install_resources() ! {
 		}
 		db := d.cache_path('resources', 'witty-terminfo', share_dir)
 		os.mkdir_all(db)!
-		checked_process(d.cfg.root, ['tic', '-x', '-o', db, source])!
+		if !is_current(db, 'tic') {
+			forget_record(db)
+			checked_process(d.cfg.root, ['tic', '-x', '-o', db, source])!
+			save_record(db, 'tic', [source])!
+		}
 		// InstallDir drops aliases which are symlinks. Preserve them exactly as
 		// the source's cp -R step does, including the directory nesting.
 		os.mkdir_all(os.join_path(d.cfg.prefix, 'share', share_dir))!
@@ -106,17 +125,16 @@ pub fn (d Driver) install_resources() ! {
 		'zsh': 'share/zsh/site-functions/_${command}'
 		'bash': 'share/bash-completion/completions/${command}.bash'
 	} {
-		d.install_text(destination, checked_process(d.cfg.root, [tool, '+${action}'])!)!
+		d.install_text(destination, d.tool_output(tool, '+${action}')!)!
 	}
-	d.install_text('share/bat/syntaxes/witty.sublime-syntax',
-		checked_process(d.cfg.root, [tool, '+sublime'])!)!
+	d.install_text('share/bat/syntaxes/witty.sublime-syntax', d.tool_output(tool, '+sublime')!)!
 	for action, relative in {
 		'vim-syntax': 'syntax/witty.vim'
 		'vim-ftdetect': 'ftdetect/witty.vim'
 		'vim-ftplugin': 'ftplugin/witty.vim'
 		'vim-compiler': 'compiler/witty.vim'
 	} {
-		text := checked_process(d.cfg.root, [tool, '+${action}'])!
+		text := d.tool_output(tool, '+${action}')!
 		for editor in ['share/vim/vimfiles', 'share/nvim/site'] { d.install_text('${editor}/${relative}', text)! }
 	}
 	if linux { d.install_linux_resources()! }
