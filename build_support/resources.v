@@ -97,6 +97,14 @@ fn (d Driver) host_tool_command(name string, folder string) !(string, []string) 
 		// Some generators still link Breakpad through their imports.
 		args << macos_bundled_gc_options
 	}
+	$if linux {
+		// The generators are short-lived: V's bundled TinyCC compiles them faster than
+		// Clang, without the garbage collector, which TinyCC does not compile.
+		if os.is_executable(os.join_path(os.dir(os.real_path(d.cfg.compiler)), 'thirdparty', 'tcc',
+			'tcc.exe')) {
+			args << ['-cc', 'tcc', '-gc', 'none']
+		}
+	}
 	args << compile_options(d.cfg.root, .debug, .exe, d.cfg.version)!
 	args << ['-cflags', '-fno-omit-frame-pointer', '-cflags', '-funwind-tables',
 		'-o', output, os.join_path(d.cfg.root, folder)]
