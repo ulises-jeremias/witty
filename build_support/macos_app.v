@@ -16,9 +16,9 @@ pub fn (d Driver) write_macos_plist(output string) ! {
 	all_settings := json2.decode[map[string]map[string]string](
 		os.read_file(os.join_path(asset_root, 'project-plist-settings.json'))!)!
 	settings := all_settings[configuration].clone()
-	text := os.read_file(os.join_path(asset_root, 'Witty-Info.plist'))!
+	mut text := os.read_file(os.join_path(asset_root, 'Witty-Info.plist'))!.replace('\x24(INFOPLIST_KEY_CFBundleDisplayName)',
+		settings['CFBundleDisplayName'])
 	os.mkdir_all(os.dir(output))!
-	os.write_file(output, text.replace('\x24(INFOPLIST_KEY_CFBundleDisplayName)', settings['CFBundleDisplayName']))!
 	mut generated := settings.clone()
 	generated['CFBundleIdentifier'] = settings['PRODUCT_BUNDLE_IDENTIFIER']
 	generated['CFBundleShortVersionString'] = settings['MARKETING_VERSION']
@@ -35,8 +35,24 @@ pub fn (d Driver) write_macos_plist(output string) ! {
 		// AppKit's V translation builds its menu programmatically. Swift/Xcode's
 		// MainMenu nib selection has no compiled nib in the translated app.
 		if key == 'NSMainNibFile' { continue }
-		checked_process(d.cfg.root, ['plutil', '-insert', key, '-string', value, output])!
+		text = plist_insert_string(text, key, value)!
 	}
+	os.write_file(output, text)!
+}
+
+// plist_insert_string adds a string entry to the top-level dictionary of an XML property
+// list, as `plutil -insert key -string value` does, without a process per key.
+fn plist_insert_string(text string, key string, value string) !string {
+	escaped_key := xml_escape(key)
+	if text.contains('<key>${escaped_key}</key>') {
+		return error('Info.plist already has the key ${key}')
+	}
+	end := text.last_index('</dict>') or { return error('Info.plist has no top-level dictionary') }
+	return text[..end] + '\t<key>${escaped_key}</key>\n\t<string>${xml_escape(value)}</string>\n' + text[end..]
+}
+
+fn xml_escape(text string) string {
+	return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 }
 
 // Compiler adaptation of GhosttyXcodebuild: compile the translated V host,
