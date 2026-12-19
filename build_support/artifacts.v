@@ -205,6 +205,13 @@ fn (d Driver) native_shared_library(deps NativeDeps) !string {
 	return output
 }
 
+// compile_vt_object compiles and links libwitty-vt. It runs while the app builds, so it
+// only starts processes and writes its own records.
+fn (d Driver) compile_vt_object(args []string, object string, output string, deps NativeDeps) !bool {
+	d.cached_v_compile(args, object, map[string]string{})!
+	return d.link_library(object, output, deps, true)!
+}
+
 fn (d Driver) stage_sources(name string, filenames []string) !string {
 	path := d.cache_path('staging', name)
 	os.mkdir_all(path)!
@@ -236,6 +243,13 @@ fn (d Driver) stage_sources(name string, filenames []string) !string {
 }
 
 pub fn (d Driver) build_vt() !string {
+	return d.build_vt_overlapped(false)
+}
+
+// build_vt_overlapped builds libwitty-vt. With `background`, its V compile and link run in
+// a thread while `while_compiling` (the app build) runs, after the native libraries and
+// sources are prepared on this thread.
+fn (d Driver) build_vt_overlapped(background bool, while_compiling ...fn () !) !string {
 	deps := d.build_native_dependencies(true)!
 	mut files := ['lib_vt.v', 'lib_vt_c.v']
 	if d.cfg.target.wasm() { files << 'lib_allocator_wasm32.v' }
@@ -259,8 +273,20 @@ pub fn (d Driver) build_vt() !string {
 	if !d.cfg.target.wasm() {
 		object := output + '.o'
 		args << ['-is_o', '-cflags', '-fPIC', '-o', object, source]
-		d.cached_v_compile(args, object, map[string]string{})!
-		linked = d.link_library(object, output, deps, true)!
+		if background {
+			worker := spawn d.compile_vt_object(args, object, output, deps)
+			mut work_error := ''
+			for work in while_compiling {
+				work() or {
+					work_error = err.msg()
+					break
+				}
+			}
+			linked = worker.wait()!
+			if work_error != '' { return error(work_error) }
+		} else {
+			linked = d.compile_vt_object(args, object, output, deps)!
+		}
 	} else {
 		loader := output.all_before_last('.wasm') + '.js'
 		args << ['-ldflags', '-sSTANDALONE_WASM=1', '-ldflags', '--no-entry',

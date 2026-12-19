@@ -190,6 +190,11 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 			 }
 			deps.defines << 'system_' + name.replace('-', '_')
 			for package in packages {
+				if package == 'glslang-default-resource-limits' && !pkg_config_exists(d.cfg.root, package) {
+					// Distributions such as Ubuntu ship the library without its pkg-config file.
+					deps.link_flags << '-lglslang-default-resource-limits'
+					continue
+				}
 				deps.link_flags << checked_process(d.cfg.root, ['pkg-config', '--libs', package])!.trim_space().split(' ').filter(it.len > 0)
 				deps.compiler_flags << checked_process(d.cfg.root, ['pkg-config', '--cflags', package])!.trim_space().split(' ').filter(it.len > 0)
 			}

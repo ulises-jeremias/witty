@@ -17,6 +17,21 @@ pub fn (d Driver) install_benchmarks() ! {
 // build.zig's default installation graph. Optional generators and test
 // artifacts are independent of whether the runtime produces an app or library.
 pub fn (d Driver) install() ! {
+	if d.overlaps_vt_with_app() {
+		d.prebuild_host_generators()!
+		// The app's native libraries include those of libwitty-vt. They are built first, and
+		// libwitty-vt then compiles while FastC builds the app.
+		deps := d.build_native_dependencies(false)!
+		d.build_vt_overlapped(true, fn [d, deps] () ! {
+			executable := d.build_executable(deps)!
+			d.install_file(executable, 'bin/' + os.base(executable))!
+		})!
+		d.install_resources()!
+		d.install_locales()!
+		d.install_docs()!
+		if d.cfg.emit_webdata { d.install_webdata()! }
+		return
+	}
 	d.build_vt()!
 	if d.cfg.emit_bench { d.install_benchmarks()! }
 	if d.cfg.emit_helpgen { d.install_help_generator()! }
@@ -53,4 +68,12 @@ pub fn (d Driver) install() ! {
 			checked_process(d.cfg.root, ['cp', '-R', app, d.cfg.prefix])!
 		}
 	}
+}
+
+// overlaps_vt_with_app reports whether a Linux install of the app compiles libwitty-vt
+// alongside the app: the plain install with no other artifacts.
+fn (d Driver) overlaps_vt_with_app() bool {
+	return d.cfg.target.os == 'linux' && d.cfg.app_runtime != 'none' && d.cfg.emit_exe
+		&& !d.cfg.emit_bench && !d.cfg.emit_helpgen && !d.cfg.emit_unicode_table_gen
+		&& !d.cfg.emit_test_exe
 }

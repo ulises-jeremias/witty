@@ -206,7 +206,7 @@ pub fn init_config(root string, args []string) !Config {
 		// instead of compiling their bundled sources: most of a clean build otherwise.
 		// Release builds keep the bundled versions; -fno-sys=NAME keeps one bundled.
 		for lib, packages in linux_system_library_packages {
-			if lib !in system_libraries && packages.all(pkg_config_exists(root, it)) {
+			if lib !in system_libraries && system_library_available(root, lib, packages) {
 				system_libraries[lib] = true
 			}
 		}
@@ -256,6 +256,26 @@ const linux_system_library_packages = {
 	'spirv-cross': ['spirv-cross-c-shared']
 	'simdutf':     ['simdutf']
 	'highway':     ['libhwy']
+}
+
+// system_library_available reports whether pkg-config finds every package of lib. Ubuntu
+// ships glslang's default resource limits library without its pkg-config file.
+fn system_library_available(root string, lib string, packages []string) bool {
+	for package in packages {
+		if pkg_config_exists(root, package) {
+			continue
+		}
+		if package != 'glslang-default-resource-limits' {
+			return false
+		}
+		libdir := (run_process(root, ['pkg-config', '--variable=libdir', 'glslang']) or {
+			return false
+		}).output.trim_space()
+		if !['so', 'a'].any(os.exists(os.join_path(libdir, 'libglslang-default-resource-limits.${it}'))) {
+			return false
+		}
+	}
+	return true
 }
 
 fn pkg_config_exists(root string, package string) bool {
