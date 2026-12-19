@@ -200,7 +200,11 @@ fn (d Driver) finish_native_library(plan NativeLibraryPlan) !string {
 		if inputs.len == 1 { continue }
 		save_record(output, command.join('\n'), inputs)!
 	}
-	mut args := [d.cfg.target_tool('AR', 'ar'), 'rcs', archive]
+	// Linux Debug builds make thin archives, which name their objects instead of copying
+	// them: the debug information of the SIMD objects took ar 8 s to copy. Release builds,
+	// whose archives can leave the build directory, keep regular ones.
+	thin := d.cfg.target.os == 'linux' && d.cfg.mode == .debug && host_target().os == 'linux'
+	mut args := [d.cfg.target_tool('AR', 'ar'), if thin { 'rcsT' } else { 'rcs' }, archive]
 	args << objects
 	if !is_current(archive, args.join('\n')) {
 		forget_record(archive)
