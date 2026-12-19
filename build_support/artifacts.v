@@ -150,6 +150,18 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 			args << ['-ldflags', '-L' + compiler_argument(os.dir(library))]
 		}
 	}
+	if artifact == .exe && d.tinycc(backend) && d.links_native_shared_library() {
+		// TinyCC spent about 20 s of every Linux build linking the static archives, which
+		// hold glslang, SPIRV-Cross and HarfBuzz with debug information. They change
+		// rarely, so they are linked into one shared library once.
+		library := d.native_shared_library(deps)!
+		args << ['-ldflags', compiler_argument(library), '-ldflags',
+			compiler_argument('-Wl,-rpath=' + os.dir(library))]
+		for flag in deps.link_flags {
+			args << ['-ldflags', compiler_argument(flag)]
+		}
+		return args
+	}
 	for archive in deps.archives {
 		if d.tinycc(backend) && d.cfg.target.os == 'linux' {
 			// TinyCC links Linux executables itself and has no -Xlinker option.
@@ -165,6 +177,32 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 		args << ['-ldflags', compiler_argument(flag)]
 	}
 	return args
+}
+
+// links_native_shared_library reports whether a TinyCC build links the native archives
+// through a shared library: Linux Debug builds of the app with FastC.
+fn (d Driver) links_native_shared_library() bool {
+	return d.cfg.target.os == 'linux' && d.cfg.target.abi != 'musl' && d.cfg.app_runtime == 'ui2'
+		&& d.tinycc(d.app_backend())
+}
+
+// native_shared_library links every native archive into one shared library, unless the
+// previous link had the same command and archives.
+fn (d Driver) native_shared_library(deps NativeDeps) !string {
+	output := os.join_path(d.native_dir(), 'libwitty-native.so')
+	mut command := [d.cfg.target_tool('CXX', 'clang++')]
+	command << d.cfg.sdk_arguments()!
+	command << ['-shared', '-o', output, '-Wl,--whole-archive']
+	command << deps.archives
+	command << '-Wl,--no-whole-archive'
+	command << deps.link_flags
+	if is_current(output, command.join('\n')) {
+		return output
+	}
+	forget_record(output)
+	checked_process(d.cfg.root, command)!
+	save_record(output, command.join('\n'), deps.archives)!
+	return output
 }
 
 fn (d Driver) stage_sources(name string, filenames []string) !string {

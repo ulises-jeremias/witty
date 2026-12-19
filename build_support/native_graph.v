@@ -44,13 +44,18 @@ fn (d Driver) add_package(mut deps NativeDeps, name string, system_name string, 
 // SharedDeps.add chooses native libraries from the artifact's font/runtime/
 // renderer options. Static archive paths are retained for libtool composition.
 pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
+	mut native_arguments := d.cfg.sdk_arguments()!
+	if d.links_native_shared_library() {
+		// The archives are linked into a shared library for TinyCC.
+		native_arguments << '-fPIC'
+	}
 	cc := NativeCompileOptions{
 		compiler:  d.cfg.target_tool('CC', 'clang')
-		arguments: d.cfg.sdk_arguments()!
+		arguments: native_arguments
 	}
 	cxx := NativeCompileOptions{
 		compiler:  d.cfg.target_tool('CXX', 'clang++')
-		arguments: d.cfg.sdk_arguments()!
+		arguments: native_arguments
 	}
 	mut deps := NativeDeps{}
 	d.generate_unicode_tables()!
