@@ -64,6 +64,7 @@ pub fn (d Driver) compile_native(name string, root string, sources []string, opt
 	os.mkdir_all(dir)!
 	mut objects := []string{}
 	mut commands := [][]string{cap: sources.len}
+	mut all_commands := [][]string{cap: sources.len}
 	for source in sources {
 		output := os.join_path(dir, source.replace('/', '_') + '.o')
 		cpp := options.cpp_compiler.len > 0
@@ -91,7 +92,19 @@ pub fn (d Driver) compile_native(name string, root string, sources []string, opt
 			args << ['-c', os.join_path(root, source), '-o', output, '-MMD', '-MF', output + '.d']
 		}
 		objects << output
-		if !is_current(output, args.join('\n')) {
+		all_commands << args
+	}
+	archive := os.join_path(d.native_dir(), 'lib${name}.a')
+	// One record covers the whole library: every object's command and inputs. An unchanged
+	// library is confirmed without checking each object's record.
+	library_command := 'library\n' + all_commands.map(it.join('\n')).join('\n\n')
+	library_record := archive + '.library'
+	if is_current(library_record, library_command) && os.is_file(archive) {
+		return archive
+	}
+	forget_record(library_record)
+	for args in all_commands {
+		if !is_current(command_output(args), args.join('\n')) {
 			commands << args
 		}
 	}
@@ -107,16 +120,26 @@ pub fn (d Driver) compile_native(name string, root string, sources []string, opt
 		if inputs.len == 1 { continue }
 		save_record(output, command.join('\n'), inputs)!
 	}
-	archive := os.join_path(d.native_dir(), 'lib${name}.a')
 	mut args := [d.cfg.target_tool('AR', 'ar'), 'rcs', archive]
 	args << objects
-	if is_current(archive, args.join('\n')) { return archive }
-	forget_record(archive)
-	// ar rcs replaces named members but retains removed members. Retargeted
-	// builds must begin with a fresh archive, as std.Build's library step does.
-	if os.exists(archive) { os.rm(archive)! }
-	checked_process(d.cfg.root, args)!
-	save_record(archive, args.join('\n'), objects)!
+	if !is_current(archive, args.join('\n')) {
+		forget_record(archive)
+		// ar rcs replaces named members but retains removed members. Retargeted
+		// builds must begin with a fresh archive, as std.Build's library step does.
+		if os.exists(archive) { os.rm(archive)! }
+		checked_process(d.cfg.root, args)!
+		save_record(archive, args.join('\n'), objects)!
+	}
+	// Resource scripts have no record and compile every time; their libraries are not
+	// summarized.
+	if all_commands.any(command_output(it).len > 0 && !os.is_file(record_path(command_output(it)))) {
+		return archive
+	}
+	mut inputs := [archive]
+	for object in objects {
+		inputs << record_inputs(object)
+	}
+	save_record(library_record, library_command, inputs)!
 	return archive
 }
 

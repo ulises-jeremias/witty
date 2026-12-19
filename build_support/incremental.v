@@ -45,6 +45,17 @@ fn save_record(output string, command string, inputs []string) ! {
 	os.write_file(record_path(output), lines.join('\n') + '\n')!
 }
 
+// record_inputs lists the inputs that the record of output names.
+fn record_inputs(output string) []string {
+	text := os.read_file(record_path(output)) or { return [] }
+	mut inputs := []string{}
+	for line in text.split_into_lines()[1..] {
+		fields := line.split_nth(' ', 3)
+		if fields.len == 3 { inputs << fields[2] }
+	}
+	return inputs
+}
+
 // forget_record makes output stale until a successful run records it again.
 fn forget_record(output string) {
 	os.rm(record_path(output)) or {}
