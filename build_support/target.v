@@ -63,6 +63,25 @@ pub fn (target Target) pointer_size() !int {
 	}
 }
 
+@[heap]
+struct SdkPathMemo {
+mut:
+	paths map[string]string
+}
+
+// One build process uses one Xcode selection; each SDK path is asked for once.
+const sdk_path_memo = &SdkPathMemo{}
+
+fn sdk_path(root string, sdk string) !string {
+	mut memo := unsafe { &SdkPathMemo(sdk_path_memo) }
+	if path := memo.paths[sdk] {
+		return path
+	}
+	path := checked_process(root, ['xcrun', '--sdk', sdk, '--show-sdk-path'])!.trim_space()
+	memo.paths[sdk] = path
+	return path
+}
+
 // apple-sdk adds the artifact SDK independently of the host tools' target.
 pub fn (cfg Config) sdk_arguments() ![]string {
 	mut args := cfg.native_arguments()
@@ -74,8 +93,7 @@ pub fn (cfg Config) sdk_arguments() ![]string {
 		} else {
 			'iphoneos'
 		}
-		path := checked_process(cfg.root, ['xcrun', '--sdk', sdk, '--show-sdk-path'])!.trim_space()
-		args << ['-isysroot', path]
+		args << ['-isysroot', sdk_path(cfg.root, sdk)!]
 	}
 	if cfg.target.cpu == 'apple_a17' { args << '-mcpu=apple-a17' }
 	if value := os.getenv_opt('WITTY_SYSROOT') { args << ['--sysroot', value] }
