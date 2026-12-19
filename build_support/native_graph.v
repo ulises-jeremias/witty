@@ -296,6 +296,11 @@ pub fn (d Driver) build_simd(options NativeCompileOptions) ![]string {
 		mut utf_flags := include.clone()
 		utf_flags << ['-DSIMDUTF_IMPLEMENTATION_ICELAKE=0', '-fno-sanitize=undefined',
 			'-fno-sanitize-trap=undefined']
+		if d.cfg.mode == .debug && d.cfg.target.arch == 'x86_64' {
+			// As with Highway, Debug builds compile one implementation instead of one per
+			// instruction set; this file otherwise takes longest of all native sources.
+			utf_flags << ['-DSIMDUTF_IMPLEMENTATION_HASWELL=0', '-DSIMDUTF_IMPLEMENTATION_WESTMERE=0']
+		}
 		if d.cfg.target.os == 'freebsd' || d.cfg.target.abi == 'musl' { utf_flags << '-fPIC' }
 		result << d.compile_native('simdutf', root, ['simdutf/simdutf.cpp'], options, utf_flags)!
 	}
