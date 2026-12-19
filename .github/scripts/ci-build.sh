@@ -13,4 +13,4 @@ if [[ "$(uname -s)" == Linux && -x "$v_root/thirdparty/tcc/tcc.exe" ]]; then
   tool_cc=(-cc tcc -gc none)
 fi
 
-v -b c "${tool_cc[@]}" -path "$PWD|@vlib|@vmodules" run tools/build "$@" --prefix "$RUNNER_TEMP/witty"
+v -b c ${tool_cc[@]+"${tool_cc[@]}"} -path "$PWD|@vlib|@vmodules" run tools/build "$@" --prefix "$RUNNER_TEMP/witty"
