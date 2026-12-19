@@ -301,6 +301,10 @@ pub fn (d Driver) build_simd(options NativeCompileOptions) ![]string {
 			// instruction set; this file otherwise takes longest of all native sources.
 			utf_flags << ['-DSIMDUTF_IMPLEMENTATION_HASWELL=0', '-DSIMDUTF_IMPLEMENTATION_WESTMERE=0']
 		}
+		if d.cfg.mode == .debug {
+			// Its debug information doubles the longest native compile of a clean build.
+			utf_flags << '-g0'
+		}
 		if d.cfg.target.os == 'freebsd' || d.cfg.target.abi == 'musl' { utf_flags << '-fPIC' }
 		result << d.compile_native('simdutf', root, ['simdutf/simdutf.cpp'], options, utf_flags)!
 	}

@@ -29,6 +29,10 @@ pub fn run_process_env(root string, args []string, environment map[string]string
 	if args.len == 0 { return error('empty command') }
 	exe := resolve_executable(args[0])!
 	trace_command(args)
+	started := time.now()
+	defer {
+		trace_duration(args, time.since(started))
+	}
 	mut process := os.new_process(exe)
 	process.set_args(args[1..])
 	process.set_work_folder(root)
@@ -159,6 +163,17 @@ pub fn run_foreground(root string, args []string, environment map[string]string)
 
 // WITTY_BUILD_VERBOSE=1 traces each subprocess with a timestamp, so a stalled
 // CI step shows which command it is waiting on.
+// trace_duration reports a traced command that took a second or more when it ends, with
+// the file it wrote, so that concurrent commands can be told apart.
+fn trace_duration(args []string, elapsed time.Duration) {
+	if os.getenv('WITTY_BUILD_VERBOSE') == '' || elapsed < time.second { return }
+	mut output := args.last()
+	for index, arg in args {
+		if arg in ['-o', '--output'] && index + 1 < args.len { output = args[index + 1] }
+	}
+	eprintln('[${time.now().hhmmss()}] = ${elapsed.seconds():.1f}s ${os.file_name(args[0])} ${output}')
+}
+
 fn trace_command(args []string) {
 	if os.getenv('WITTY_BUILD_VERBOSE') == '' { return }
 	line := args.join(' ')
