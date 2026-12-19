@@ -141,7 +141,10 @@ struct NativeLibraryPlan {
 struct NativeBatch {
 mut:
 	active bool
-	plans  []NativeLibraryPlan
+	// discard drops the plans at the flush: the caller only needs the libraries' paths,
+	// and a later build compiles them.
+	discard bool
+	plans   []NativeLibraryPlan
 }
 
 // While a batch is active, compile_native only plans each library; flush_native_batch
@@ -160,6 +163,9 @@ fn (d Driver) flush_native_batch() ! {
 	batch.active = false
 	plans := batch.plans.clone()
 	batch.plans.clear()
+	if batch.discard {
+		return
+	}
 	mut commands := [][]string{}
 	for plan in plans {
 		commands << plan.commands

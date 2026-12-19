@@ -19,10 +19,10 @@ pub fn (d Driver) install_benchmarks() ! {
 pub fn (d Driver) install() ! {
 	if d.overlaps_vt_with_app() {
 		d.prebuild_host_generators()!
-		// The app's native libraries include those of libwitty-vt. They are built first, and
-		// libwitty-vt then compiles while FastC builds the app.
-		deps := d.build_native_dependencies(false)!
-		d.build_vt_overlapped(true, fn [d, deps] () ! {
+		// libwitty-vt compiles while the native libraries, which include its own, and the
+		// app build; it links after them.
+		d.build_vt_overlapped(true, fn [d] () ! {
+			deps := d.build_native_dependencies(false)!
 			executable := d.build_executable(deps)!
 			d.install_file(executable, 'bin/' + os.base(executable))!
 		})!
