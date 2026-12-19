@@ -22,7 +22,7 @@ The build fetches a pinned upstream V UI revision and builds its native librarie
 For a source-only check, run `make check`. To call the build driver directly, run the following command.
 
 ```sh
-VFLAGS='-cc clang' v -path "$PWD|@vlib|@vmodules" run tools/build install
+VFLAGS='-cc clang' v -b c -path "$PWD|@vlib|@vmodules" run tools/build install
 ```
 
 Run the installed application with `./v-out/bin/witty`.
@@ -33,25 +33,18 @@ The desktop app uses V UI on macOS, Windows, and Linux. Run `make` with the V co
 
 The macOS bundle installs to `v-out/Witty.app`. The Windows desktop executable installs to `v-out/bin/witty.exe`. The Windows release also provides a separate `libwitty-vt.dll` archive for embedders.
 
-## FastC debug builds on macOS
+## FastC builds
 
-Use the patched V checkout above for the runtime and build driver. Set `PINNED` to its absolute path and ensure it has bundled TinyCC. Build the FastC compiler from [V PR #34538](https://github.com/vlang/v/pull/34538) in a separate checkout. Place both optimized compilers beside the pinned vlib because the UI uses its gg APIs.
+`v.mod` selects V's FastC backend. Native macOS debug builds and Linux debug and release builds of the desktop app use it: debug builds compile with TinyCC (Clang on arm64 Linux) and release builds with Clang. Tests, generators, checks and other targets use the C backend, and `WITTY_BACKEND=c` selects it for the app too.
+
+FastC needs fixes newer than the pinned V, while V UI needs the pinned V's `gg`. CI builds a FastC compiler from the commit pinned as `fastc_ref` in `.github/scripts/install-v.sh`, with the pinned V's `gg`, `sokol` and `fontstash`, and passes it as `FASTC`. Point `FASTC` at such a compiler locally:
 
 ```sh
-# From the patched, pinned V checkout
-export PINNED="$PWD"
-./v -prod -o ./vprod cmd/v
-
-# From the V PR checkout
-./v -g -keepc -o ./vnew cmd/v
-./vnew -prod -all-backends -o "$PINNED/vprod-fastc" cmd/v
-
-# From Witty
-make fastc V="$PINNED/vprod" FASTC="$PINNED/vprod-fastc"
-.witty-build/artifacts/witty-fastc --version
+make FASTC=/path/to/vfast
+make fastc FASTC=/path/to/vfast   # standalone macOS debug executable with compiler timings
 ```
 
-This builds a standalone debug executable and prints compiler timings and statistics. The first build prepares native libraries. Set `WITTY_REFRESH_NATIVE=1` to rebuild them after changing native sources, shaders or toolchains. If the Metal compiler is unavailable, `WITTY_USE_PREBUILT_METALLIB=1` explicitly reuses an existing matching `.witty-build/native/witty.metallib`. Use the regular install target for a complete app bundle.
+Builds are incremental: the build tool, native libraries, generators and host tools are rebuilt only when their sources, flags or compiler change, so the first build takes longest. FastC also keeps the generated C of each source file and, on macOS, the TinyCC object of each of the twelve translation units, so after an edit inside a function only that file's C and its unit are compiled again. `make fastc` prints compiler timings and statistics, and reuses the native libraries of its previous build without checking them; set `WITTY_REFRESH_NATIVE=1` to rebuild them after changing native sources, shaders or toolchains. If the Metal compiler is unavailable, `WITTY_USE_PREBUILT_METALLIB=1` explicitly reuses an existing matching `.witty-build/native/witty.metallib`.
 
 ## Building for Vinix
 

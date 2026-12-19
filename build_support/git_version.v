@@ -32,7 +32,33 @@ fn git_run(root string, args []string) !os.Result {
 	return result
 }
 
+@[heap]
+struct GitVersionMemo {
+mut:
+	root    string
+	version GitVersion
+	error   string
+}
+
+// One build process describes one checkout; each compile reuses the first detection.
+const git_version_memo = &GitVersionMemo{}
+
 pub fn detect_git_version(root string) !GitVersion {
+	mut memo := unsafe { &GitVersionMemo(git_version_memo) }
+	if memo.root != root {
+		memo.error = ''
+		version := detect_git_version_uncached(root) or {
+			memo.error = err.msg()
+			GitVersion{}
+		}
+		if memo.error == '' { memo.version = version }
+		memo.root = root
+	}
+	if memo.error != '' { return error(memo.error) }
+	return memo.version
+}
+
+fn detect_git_version_uncached(root string) !GitVersion {
 	branch_result := git_run(root, ['rev-parse', '--abbrev-ref', 'HEAD'])!
 	if branch_result.exit_code != 0 { return error('GitNotRepository') }
 	branch := branch_result.output.replace('/', '-').trim_right('\r\n ')

@@ -61,7 +61,8 @@ pub fn (d Driver) build_macos_app(native_only bool) !string {
 	deps := selected.build_native_dependencies(false)!
 	executable := selected.build_executable(deps)!
 	binary := os.join_path(contents, 'MacOS', 'witty')
-	os.cp(executable, binary)!
+	// An APFS clone shares the executable's blocks instead of writing a copy.
+	checked_process(d.cfg.root, ['cp', '-c', executable, binary])!
 	info := os.join_path(contents, 'Info.plist')
 	d.write_macos_plist(info)!
 	asset_root := os.join_path(d.cfg.root, 'build_assets', 'macos')

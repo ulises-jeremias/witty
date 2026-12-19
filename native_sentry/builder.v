@@ -20,15 +20,26 @@ pub fn archive_path(repo_root string, name string) string {
 	return os.join_path(repo_root, '.witty-build', 'native', 'lib${name}.a')
 }
 
+// Library is one static library: its sources, relative to root, and their compiler flags.
+// C++ sources also compile with -std=c++17.
+pub struct Library {
+pub:
+	name    string
+	root    string
+	sources []string
+	flags   []string
+}
+
 // Source: pkg/sentry/build.zig and pkg/breakpad/build.zig, as selected by
 // SharedDeps (.breakpad backend; .none transport). No network transport links.
-pub fn build(repo_root string, options Options) ![]string {
-	if options.os_tag !in ['macos', 'ios', 'linux'] { return error('UnsupportedTarget') }
+// Sentry precedes Breakpad, which it uses, in link order.
+pub fn libraries(repo_root string, os_tag string) ![]Library {
+	if os_tag !in ['macos', 'ios', 'linux'] { return error('UnsupportedTarget') }
 	mut breakpad_sources := breakpad_common[..].clone()
-	if options.os_tag in ['macos', 'ios'] {
+	if os_tag in ['macos', 'ios'] {
 		breakpad_sources << breakpad_common_apple[..]
 		breakpad_sources << breakpad_client_apple[..]
-		if options.os_tag == 'macos' {
+		if os_tag == 'macos' {
 			breakpad_sources << breakpad_common_mac[..]
 			breakpad_sources << breakpad_client_mac[..]
 		} else {
@@ -40,23 +51,41 @@ pub fn build(repo_root string, options Options) ![]string {
 	}
 	breakpad_root := os.join_path(repo_root, 'thirdparty', 'breakpad')
 	vendor := os.join_path(repo_root, 'thirdparty', 'breakpad-vendor')
-	breakpad_archive := compile_archive(repo_root, 'breakpad', breakpad_root, breakpad_sources,
-		['-I' + vendor, '-I' + os.join_path(breakpad_root, 'src')], options)!
 	mut sentry_sources := sentry_common[..].clone()
 	sentry_sources << ['src/sentry_unix_pageallocator.c', 'src/path/sentry_path_unix.c',
 		'src/symbolizer/sentry_symbolizer_unix.c', 'src/unwinder/sentry_unwinder_libbacktrace.c',
 		'src/transports/sentry_transport_none.c', 'src/backends/sentry_backend_breakpad.cpp']
-	if options.os_tag == 'linux' {
+	if os_tag == 'linux' {
 		sentry_sources << ['vendor/stb_sprintf.c', 'src/modulefinder/sentry_modulefinder_linux.c']
 	} else {
 		sentry_sources << 'src/modulefinder/sentry_modulefinder_apple.c'
 	}
 	sentry_root := os.join_path(repo_root, 'thirdparty', 'sentry')
-	sentry_archive := compile_archive(repo_root, 'sentry', sentry_root, sentry_sources,
-		['-DSENTRY_WITH_UNWINDER_LIBBACKTRACE', '-DSENTRY_BACKEND_BREAKPAD',
-			'-I' + os.join_path(sentry_root, 'include'), '-I' + os.join_path(sentry_root, 'src'),
-			'-I' + os.join_path(breakpad_root, 'src'), '-I' + vendor], options)!
-	return [sentry_archive, breakpad_archive]
+	return [
+		Library{
+			name:    'sentry'
+			root:    sentry_root
+			sources: sentry_sources
+			flags:   ['-DSENTRY_WITH_UNWINDER_LIBBACKTRACE', '-DSENTRY_BACKEND_BREAKPAD',
+				'-I' + os.join_path(sentry_root, 'include'), '-I' + os.join_path(sentry_root, 'src'),
+				'-I' + os.join_path(breakpad_root, 'src'), '-I' + vendor]
+		},
+		Library{
+			name:    'breakpad'
+			root:    breakpad_root
+			sources: breakpad_sources
+			flags:   ['-I' + vendor, '-I' + os.join_path(breakpad_root, 'src')]
+		},
+	]
+}
+
+pub fn build(repo_root string, options Options) ![]string {
+	mut archives := []string{}
+	for library in libraries(repo_root, options.os_tag)! {
+		archives << compile_archive(repo_root, library.name, library.root, library.sources,
+			library.flags, options)!
+	}
+	return archives
 }
 
 fn compile_archive(repo_root string, name string, source_root string, sources []string, flags []string, options Options) !string {

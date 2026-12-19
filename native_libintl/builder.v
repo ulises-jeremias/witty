@@ -22,9 +22,19 @@ pub fn archive_path(repo_root string) string {
 	return os.join_path(repo_root, '.witty-build', 'native', 'libintl.a')
 }
 
+// flags are the compiler flags of the sources, which are relative to source_root.
+pub fn flags(repo_root string) []string {
+	root := os.join_path(repo_root, 'thirdparty', 'libintl')
+	return ['-DHAVE_CONFIG_H', '-DLOCALEDIR=""', '-I' + root, '-I' + os.join_path(root, 'src'),
+		'-I' + os.join_path(root, 'src', 'gnulib-lib')]
+}
+
+pub fn source_root(repo_root string) string {
+	return os.join_path(repo_root, 'thirdparty', 'libintl', 'src')
+}
+
 // native_dir is the archive directory; empty selects the host's .witty-build/native.
 pub fn build(repo_root string, compiler string, compiler_args []string, native_dir string) !string {
-	root := os.join_path(repo_root, 'thirdparty', 'libintl')
 	directory := if native_dir.len > 0 { native_dir } else { os.join_path(repo_root, '.witty-build', 'native') }
 	output := os.join_path(directory, 'intl-objects')
 	os.mkdir_all(output)!
@@ -32,8 +42,8 @@ pub fn build(repo_root string, compiler string, compiler_args []string, native_d
 	for source in sources {
 		object := os.join_path(output, source.replace('/', '_') + '.o')
 		mut args := compiler_args.clone()
-		args << ['-DHAVE_CONFIG_H', '-DLOCALEDIR=""', '-I' + root, '-I' + os.join_path(root, 'src'),
-			'-I' + os.join_path(root, 'src', 'gnulib-lib'), '-c', os.join_path(root, 'src', source), '-o', object]
+		args << flags(repo_root)
+		args << ['-c', os.join_path(source_root(repo_root), source), '-o', object]
 		run(compiler, args)!
 		objects << object
 	}

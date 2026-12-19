@@ -86,17 +86,17 @@ nav { flex-wrap: wrap }
 <section class="benchmark" id="build-times">
   <h2>Build times</h2>
   <h3 class="linux">Witty vs. Ghostty on Linux</h3>
-  <p>Both projects started with empty build directories on the same Ubuntu 24.04 x86-64 runner. Times include installation. Witty used V and Clang.</p>
-  <div class="charts" style="--max: 362.38">
+  <p>Both projects started with empty build directories on the same Ubuntu 24.04 x86-64 runner. Times include installation. Witty used V&#8217;s FastC backend, with TinyCC for development and Clang for production.</p>
+  <div class="charts" style="--max: 262.87">
     <div class="chart">
       <h4>Development</h4>
-      <div class="row">Witty <span class="track" style="--seconds: 210.16"></span><strong>210.16 s</strong></div>
-      <div class="row ghostty">Ghostty <span class="track" style="--seconds: 165.01"></span><strong>165.01 s</strong></div>
+      <div class="row">Witty <span class="track" style="--seconds: 116.17"></span><strong>116.17 s</strong></div>
+      <div class="row ghostty">Ghostty <span class="track" style="--seconds: 161.87"></span><strong>161.87 s</strong></div>
     </div>
     <div class="chart">
       <h4>Production</h4>
-      <div class="row">Witty <span class="track" style="--seconds: 362.38"></span><strong>362.38 s</strong></div>
-      <div class="row ghostty">Ghostty <span class="track" style="--seconds: 258.57"></span><strong>258.57 s</strong></div>
+      <div class="row">Witty <span class="track" style="--seconds: 203.02"></span><strong>203.02 s</strong></div>
+      <div class="row ghostty">Ghostty <span class="track" style="--seconds: 262.87"></span><strong>262.87 s</strong></div>
     </div>
   </div>
   <details>
@@ -105,8 +105,8 @@ nav { flex-wrap: wrap }
     Times include compilation, linking and installation into a local directory. Each build started with an empty project build cache.
     We installed the toolchains and system packages before timing. Global compiler caches could carry over between builds.
     Ghostty used its bundled GTK layer shell with documentation disabled. Witty used its standard Linux install target.</p>
-    <p>Witty at <a href="https://github.com/witty-terminal/witty/commit/ed81b80c">ed81b80c</a> (V and Clang)
-    and Ghostty 1.3.1 (Zig 0.15.2). <a href="https://github.com/witty-terminal/witty/actions/runs/49833747199">View benchmark run</a> · <a href="https://github.com/witty-terminal/witty/blob/ed81b80c/.github/workflows/times.yml">Build commands</a></p>
+    <p>Witty at <a href="https://github.com/witty-terminal/witty/commit/946426e4">946426e4</a> (V FastC with TinyCC and Clang)
+    and Ghostty 1.3.1 (Zig 0.15.2). <a href="https://github.com/witty-terminal/witty/actions/runs/50292810966">View benchmark run</a> · <a href="https://github.com/witty-terminal/witty/blob/946426e4/.github/workflows/times.yml">Build commands</a></p>
   </details>
 </section>
 </main>

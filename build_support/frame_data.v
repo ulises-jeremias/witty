@@ -21,17 +21,26 @@ pub fn (d Driver) generate_frame_data() !string {
 		command << '-lz'
 	} else {
 		command << '-I' + d.native_package('zlib')!
-		command << host.build_zlib(NativeCompileOptions{
+		command << host.build_zlib_named('z-host', NativeCompileOptions{
 			compiler:  os.getenv_opt('CC') or { 'clang' }
 			arguments: host.cfg.sdk_arguments()!
 		})!
 	}
 	command << ['-o', exe]
-	checked_process(d.cfg.root, command)!
+	if !is_current(exe, command.join('\n')) {
+		forget_record(exe)
+		checked_process(d.cfg.root, command)!
+		save_record(exe, command.join('\n'), command.filter(it.ends_with('.c') || it.ends_with('.a')))!
+	}
 	output := d.cache_path('generated', 'framedata.compressed')
 	os.mkdir_all(os.dir(output))!
-	checked_process(d.cfg.root, [exe, os.join_path(d.cfg.root, 'build_assets', 'framegen', 'frames'),
-		output])!
+	frames := os.join_path(d.cfg.root, 'build_assets', 'framegen', 'frames')
+	mut sources := [exe, frames]
+	sources << os.ls(frames)!.map(os.join_path(frames, it))
+	if is_current(output, exe) { return output }
+	forget_record(output)
+	checked_process(d.cfg.root, [exe, frames, output])!
+	save_record(output, exe, sources)!
 	return output
 }
 

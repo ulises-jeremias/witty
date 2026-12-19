@@ -15,11 +15,26 @@ pub const locales = ['zh_CN.UTF-8', 'de_DE.UTF-8', 'fr_FR.UTF-8', 'ja_JP.UTF-8',
 pub fn (d Driver) install_locales() ! {
 	// Catalogs are only read by builds with i18n (Windows defaults to off).
 	if !d.cfg.i18n { return }
+	directory := d.cache_path('locale')
+	os.mkdir_all(directory)!
+	mut commands := [][]string{}
 	for locale in locales {
-		text := checked_process(d.cfg.root, ['msgfmt', '-o', '-', os.join_path('po', '${locale}.po')])!
+		catalog := os.join_path(directory, '${locale}.mo')
+		command := ['msgfmt', '-o', catalog, os.join_path('po', '${locale}.po')]
+		if !is_current(catalog, command.join('\n')) {
+			forget_record(catalog)
+			commands << command
+		}
+	}
+	checked_processes(d.cfg.root, commands)!
+	for command in commands {
+		save_record(command[2], command.join('\n'), [os.join_path(d.cfg.root, command[3])])!
+	}
+	for locale in locales {
 		// Preserve the source's trimRight character-set operation on FreeBSD.
 		target_locale := if d.cfg.target.os == 'freebsd' { locale.trim_right('.UTF-8') } else { locale }
-		d.install_text('share/locale/${target_locale}/LC_MESSAGES/com.alexander.witty.mo', text)!
+		d.install_file(os.join_path(directory, '${locale}.mo'),
+			'share/locale/${target_locale}/LC_MESSAGES/com.alexander.witty.mo')!
 	}
 }
 

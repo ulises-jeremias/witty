@@ -28,21 +28,25 @@ struct Compile {
 	args     []string
 }
 
+// Library is one static library: its sources, relative to root, and their compiler flags
+// other than Options.compiler_args.
+pub struct Library {
+pub:
+	name    string
+	root    string
+	sources []string
+	flags   []string
+}
+
 // Translates pkg/glslang/build.zig and pkg/spirv-cross/build.zig for the bundled sources.
-// The sources of both libraries compile concurrently, up to WITTY_BUILD_JOBS (or VJOBS, or
-// the CPU count) at a time.
-pub fn build(repo_root string, options Options) ![]string {
-	mut archives := map[string][]string{}
-	mut libraries := []string{}
-	mut compiles := []Compile{}
+pub fn libraries(repo_root string, options Options) []Library {
+	mut result := []Library{}
 	for library in ['glslang', 'spirv_cross'] {
 		if library == 'glslang' && !options.glslang { continue
 		 }
 		if library == 'spirv_cross' && !options.spirv_cross { continue
 		 }
 		root := os.join_path(repo_root, 'thirdparty', library.replace('_', '-'))
-		out := os.join_path(output_dir(repo_root, options), library + '-objects')
-		os.mkdir_all(out)!
 		mut sources := if library == 'glslang' {
 			glslang_sources[..].clone()
 		} else {
@@ -55,31 +59,45 @@ pub fn build(repo_root string, options Options) ![]string {
 				'glslang/OSDependent/Unix/ossource.cpp'
 			}
 		}
-		mut flags := options.compiler_args.clone()
-		flags << ['-std=c++17', '-fno-sanitize=undefined', '-fno-sanitize-trap=undefined',
+		mut flags := ['-std=c++17', '-fno-sanitize=undefined', '-fno-sanitize-trap=undefined',
 			'-I' + root]
 		if library == 'glslang' { flags << '-I' + os.join_path(root, 'override') }
 		if library == 'spirv_cross' { flags << ['-DSPIRV_CROSS_C_API_GLSL=1',
 				'-DSPIRV_CROSS_C_API_MSL=1'] }
 		if options.os_tag == 'freebsd' || options.musl { flags << '-fPIC' }
-		mut objects := []string{cap: sources.len}
-		for source in sources {
+		result << Library{library, root, sources, flags}
+	}
+	return result
+}
+
+// build compiles the libraries' sources concurrently, up to WITTY_BUILD_JOBS (or VJOBS, or
+// the CPU count) at a time.
+pub fn build(repo_root string, options Options) ![]string {
+	mut archives := map[string][]string{}
+	mut compiles := []Compile{}
+	selected := libraries(repo_root, options)
+	for library in selected {
+		out := os.join_path(output_dir(repo_root, options), library.name + '-objects')
+		os.mkdir_all(out)!
+		mut flags := options.compiler_args.clone()
+		flags << library.flags
+		mut objects := []string{cap: library.sources.len}
+		for source in library.sources {
 			object := os.join_path(out, source.replace('/', '_') + '.o')
 			mut args := flags.clone()
-			args << ['-c', os.join_path(root, source), '-o', object]
+			args << ['-c', os.join_path(library.root, source), '-o', object]
 			compiles << Compile{options.compiler, args}
 			objects << object
 		}
-		libraries << library
-		archives[library] = objects
+		archives[library.name] = objects
 	}
 	run_all(compiles)!
 	mut result := []string{}
-	for library in libraries {
-		archive := os.join_path(output_dir(repo_root, options), 'lib${library}.a')
+	for library in selected {
+		archive := os.join_path(output_dir(repo_root, options), 'lib${library.name}.a')
 		if os.exists(archive) { os.rm(archive)! }
 		mut args := ['rcs', archive]
-		args << archives[library]
+		args << archives[library.name]
 		run('ar', args)!
 		result << archive
 	}

@@ -11,9 +11,13 @@ pub fn (d Driver) generate_help_strings() !string {
 	tool := d.host_tool('helpgen', 'tools/helpgen')!
 	output := d.cache_path('generated', 'helpgen.zig')
 	os.mkdir_all(os.dir(output))!
-	os.write_file(output, checked_process_env(d.cfg.root, [tool], {
+	// The generated help changes only with the generator.
+	if is_current(output, tool) { return output }
+	forget_record(output)
+	write_if_changed(output, checked_process_env(d.cfg.root, [tool], {
 		'WITTY_HELP_RECORDS': os.dir(output)
 	}, false)!)!
+	save_record(output, tool, [tool])!
 	return output
 }
 
@@ -23,10 +27,20 @@ pub fn (d Driver) generate_unicode_tables() ![]string {
 		tool := d.host_tool(name, folder)!
 		output := d.cache_path('generated', if name == 'props-unigen' { 'props.zig' } else { 'symbols.zig' })
 		os.mkdir_all(os.dir(output))!
-		os.write_file(output, checked_process_env(d.cfg.root, [tool], {
-			'WITTY_UNICODE_BINARY': output.all_before_last('.zig') + '.bin'
-		}, false)!)!
 		outputs << output
+		// A generator's output changes only with the generator.
+		binary := output.all_before_last('.zig') + '.bin'
+		if is_current(output, tool) && os.is_file(binary) { continue }
+		forget_record(output)
+		previous := os.read_bytes(binary) or { []u8{} }
+		text := checked_process_env(d.cfg.root, [tool], {
+			'WITTY_UNICODE_BINARY': binary + '.new'
+		}, false)!
+		write_if_changed(output, text)!
+		data := os.read_bytes(binary + '.new')!
+		os.rm(binary + '.new')!
+		if data != previous { os.write_file_array(binary, data)! }
+		save_record(output, tool, [tool])!
 	}
 	mut binary := os.read_bytes(d.cache_path('generated', 'props.bin'))!
 	binary << os.read_bytes(d.cache_path('generated', 'symbols.bin'))!
@@ -34,7 +48,7 @@ pub fn (d Driver) generate_unicode_tables() ![]string {
 	// UnicodeTables.zig only regenerates properties and symbol lookups.
 	grapheme := os.read_bytes(os.join_path(d.cfg.root, 'unicode', 'tables.bin'))!
 	binary << grapheme[98846..]
-	os.write_file_array(d.cache_path('generated', 'unicode-tables.bin'), binary)!
+	write_bytes_if_changed(d.cache_path('generated', 'unicode-tables.bin'), binary)!
 	return outputs
 }
 

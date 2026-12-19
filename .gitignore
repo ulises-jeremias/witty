@@ -8,3 +8,5 @@ witty_macos/WittyKit.xcframework/
 
 # Build output
 /v-out
+# V keeps the generated C of `v -b c run tools/<name>` next to the tool.
+/tools/*/*.c

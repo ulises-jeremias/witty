@@ -58,7 +58,7 @@ pub fn (d Driver) host_tool(name string, folder string) !string {
 	args << compile_options(d.cfg.root, .debug, .exe, d.cfg.version)!
 	args << ['-cflags', '-fno-omit-frame-pointer', '-cflags', '-funwind-tables',
 		'-o', output, os.join_path(d.cfg.root, folder)]
-	checked_process(d.cfg.root, args) or { return error('building ${name}: ${err}') }
+	d.cached_v_compile(args, output, map[string]string{}) or { return error('building ${name}: ${err}') }
 	return output
 }
 

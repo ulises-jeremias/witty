@@ -19,6 +19,10 @@ const native_packages = $embed_file('@VMODROOT/build_assets/native/packages.json
 pub fn (d Driver) native_package(name string) !string {
 	packages := json2.decode[map[string]NativePackage](native_packages)!
 	spec := packages[name] or { return error('unknown native package ${name}') }
+	path := d.cache_path('deps', name)
+	marker := os.join_path(path, '.source-checksum')
+	// The tree was extracted from a verified archive; the marker records which one.
+	if (os.read_file(marker) or { '' }) == spec.sha256 { return path }
 	ext := if spec.url.ends_with('.xz') { '.tar.xz' } else { '.tar.gz' }
 	archive := d.cache_path('downloads', name + ext)
 	if !os.exists(archive) {
@@ -35,15 +39,14 @@ pub fn (d Driver) native_package(name string) !string {
 	if sha256.sum(os.read_bytes(archive)!).hex() != spec.sha256 {
 		return error('${name} archive checksum mismatch')
 	}
-	path := d.cache_path('deps', name)
-	if !os.exists(os.join_path(path, '.source-checksum')) {
-		os.mkdir_all(path)!
-		// tar runs from the repo root; relative paths keep GNU tar (Git for
-		// Windows) from reading a `D:` drive prefix as a remote host.
-		checked_process(d.cfg.root, [archive_tool(archive), 'xf', repo_relative(d.cfg.root, archive),
-			'--strip-components=1', '-C', repo_relative(d.cfg.root, path)])!
-		os.write_file(os.join_path(path, '.source-checksum'), spec.sha256)!
-	}
+	// A missing or different marker means an interrupted or outdated extraction.
+	if os.exists(path) { os.rmdir_all(path)! }
+	os.mkdir_all(path)!
+	// tar runs from the repo root; relative paths keep GNU tar (Git for
+	// Windows) from reading a `D:` drive prefix as a remote host.
+	checked_process(d.cfg.root, [archive_tool(archive), 'xf', repo_relative(d.cfg.root, archive),
+		'--strip-components=1', '-C', repo_relative(d.cfg.root, path)])!
+	os.write_file(marker, spec.sha256)!
 	return path
 }
 
@@ -51,6 +54,9 @@ pub struct NativeCompileOptions {
 pub:
 	compiler  string = 'cc'
 	arguments []string
+	// When set, C++ and Objective-C++ sources compile with cpp_compiler and cpp_flags.
+	cpp_compiler string
+	cpp_flags    []string
 }
 
 pub fn (d Driver) compile_native(name string, root string, sources []string, options NativeCompileOptions, flags []string) !string {
@@ -60,9 +66,12 @@ pub fn (d Driver) compile_native(name string, root string, sources []string, opt
 	mut commands := [][]string{cap: sources.len}
 	for source in sources {
 		output := os.join_path(dir, source.replace('/', '_') + '.o')
-		mut args := [options.compiler]
+		cpp := options.cpp_compiler.len > 0
+			&& (source.ends_with('.cpp') || source.ends_with('.cc') || source.ends_with('.mm'))
+		mut args := [if cpp { options.cpp_compiler } else { options.compiler }]
 		args << options.arguments
 		args << flags
+		if cpp { args << options.cpp_flags }
 		if source.ends_with('.rc') {
 			resource_target := match d.cfg.target.arch {
 				'x86_64' { 'pe-x86-64' }
@@ -79,20 +88,46 @@ pub fn (d Driver) compile_native(name string, root string, sources []string, opt
 			args << ['-I' + os.join_path(root, 'include'), '--input', os.join_path(root, source),
 				'--output', output]
 		} else {
-			args << ['-c', os.join_path(root, source), '-o', output]
+			args << ['-c', os.join_path(root, source), '-o', output, '-MMD', '-MF', output + '.d']
 		}
-		commands << args
 		objects << output
+		if !is_current(output, args.join('\n')) {
+			commands << args
+		}
+	}
+	for command in commands {
+		forget_record(command_output(command))
 	}
 	checked_processes(d.cfg.root, commands)!
+	for command in commands {
+		output := command_output(command)
+		mut inputs := [resolve_executable(command[0])!]
+		inputs << depfile_inputs(os.read_file(output + '.d') or { '' })
+		// Resource scripts write no depfile; they compile every time.
+		if inputs.len == 1 { continue }
+		save_record(output, command.join('\n'), inputs)!
+	}
 	archive := os.join_path(d.native_dir(), 'lib${name}.a')
+	mut args := [d.cfg.target_tool('AR', 'ar'), 'rcs', archive]
+	args << objects
+	if is_current(archive, args.join('\n')) { return archive }
+	forget_record(archive)
 	// ar rcs replaces named members but retains removed members. Retargeted
 	// builds must begin with a fresh archive, as std.Build's library step does.
 	if os.exists(archive) { os.rm(archive)! }
-	mut args := [d.cfg.target_tool('AR', 'ar'), 'rcs', archive]
-	args << objects
 	checked_process(d.cfg.root, args)!
+	save_record(archive, args.join('\n'), objects)!
 	return archive
+}
+
+// command_output is the file that a compile (`-o`) or resource script (`--output`) writes.
+fn command_output(command []string) string {
+	for index, arg in command {
+		if arg in ['-o', '--output'] && index + 1 < command.len {
+			return command[index + 1]
+		}
+	}
+	return ''
 }
 
 fn native_sources(name string) ![]string {
@@ -116,8 +151,14 @@ fn native_sources(name string) ![]string {
 
 // The source lists and flags are pkg/zlib/build.zig and pkg/libpng/build.zig.
 pub fn (d Driver) build_zlib(options NativeCompileOptions) !string {
+	return d.build_zlib_named('z', options)
+}
+
+// build_zlib_named builds zlib under its own archive name, so builds with other flags,
+// such as host tools, keep their own objects instead of replacing the target's.
+fn (d Driver) build_zlib_named(name string, options NativeCompileOptions) !string {
 	root := d.native_package('zlib')!
-	return d.compile_native('z', root, native_sources('zlib')!, options,
+	return d.compile_native(name, root, native_sources('zlib')!, options,
 		['-I' + root, '-DHAVE_SYS_TYPES_H', '-DHAVE_STDINT_H', '-DHAVE_STDDEF_H', '-DZ_HAVE_UNISTD_H'])
 }
 
@@ -125,7 +166,7 @@ pub fn (d Driver) build_zlib(options NativeCompileOptions) !string {
 // includes png.h too, so stage it for whichever is compiled first.
 fn (d Driver) libpng_source() !string {
 	root := d.native_package('libpng')!
-	os.cp(os.join_path(d.cfg.root, 'build_assets', 'native', 'pnglibconf.h'), os.join_path(root, 'pnglibconf.h'))!
+	copy_if_changed(os.join_path(d.cfg.root, 'build_assets', 'native', 'pnglibconf.h'), os.join_path(root, 'pnglibconf.h'))!
 	return root
 }
 
@@ -207,7 +248,7 @@ pub fn (d Driver) build_oniguruma(options NativeCompileOptions) !string {
 		'SIZEOF_VOIDP':     '${ptr_size}'
 	}
 	template := os.read_file(os.join_path(root, 'src', 'config.h.cmake.in'))!
-	os.write_file(os.join_path(root, 'src', 'config.h'), configure_cmake(template, values))!
+	write_if_changed(os.join_path(root, 'src', 'config.h'), configure_cmake(template, values))!
 	return d.compile_native('onig', root, native_sources('oniguruma')!, options, ['-I' + os.join_path(root, 'src')])
 }
 

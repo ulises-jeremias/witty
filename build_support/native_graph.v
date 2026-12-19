@@ -26,7 +26,7 @@ fn (d Driver) stage_native_headers() ! {
 	include := d.cache_path('include', 'harfbuzz')
 	os.mkdir_all(include)!
 	for name in os.ls(hb)! {
-		if name.ends_with('.h') { os.cp(os.join_path(hb, name), os.join_path(include, name))! }
+		if name.ends_with('.h') { copy_if_changed(os.join_path(hb, name), os.join_path(include, name))! }
 	}
 }
 
@@ -79,11 +79,11 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 	generated := d.cache_path('generated', 'framedata.compressed')
 	if frames != generated {
 		os.mkdir_all(os.dir(generated))!
-		os.cp(frames, generated)!
+		copy_if_changed(frames, generated)!
 	}
 	deps.defines << 'generated_framedata'
 	if d.cfg.renderer == 'metal' {
-		if d.cfg.steps == ['fastc'] && os.getenv('WITTY_USE_PREBUILT_METALLIB') == '1' {
+		if os.getenv('WITTY_USE_PREBUILT_METALLIB') == '1' {
 			if !os.is_file(d.cache_path('native', 'witty.metallib')) {
 				return error('missing prebuilt .witty-build/native/witty.metallib')
 			}
@@ -109,13 +109,15 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 		], cc, ['-I' + os.join_path(d.cfg.root, 'opengl')])!
 	}
 	if d.cfg.sentry && d.cfg.target.os != 'windows' {
-		deps.archives << native_sentry.build(d.cfg.root, native_sentry.Options{
-			c_compiler:    cc.compiler
-			cpp_compiler:  cxx.compiler
-			compiler_args: cc.arguments
-			os_tag:        d.cfg.target.os
-			native_dir:    d.native_dir()
-		})!
+		options := NativeCompileOptions{
+			...cc
+			cpp_compiler: cxx.compiler
+			cpp_flags:    ['-std=c++17']
+		}
+		for library in native_sentry.libraries(d.cfg.root, d.cfg.target.os)! {
+			deps.archives << d.compile_native(library.name, library.root, library.sources, options,
+				library.flags)!
+		}
 	}
 
 	// Dependents precede their own dependencies in the linker arguments.
@@ -160,15 +162,15 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 	onig := if d.cfg.system_libraries['oniguruma'] { '' } else { d.build_oniguruma(cc)! }
 	d.add_package(mut deps, 'oniguruma', 'oniguruma', onig)!
 	if d.cfg.renderer != 'software' {
-		deps.archives << native_shaders.build(d.cfg.root, native_shaders.Options{
-			compiler:      cxx.compiler
-			compiler_args: cxx.arguments
-			os_tag:        d.cfg.target.os
-			musl:          d.cfg.target.abi == 'musl'
-			glslang:       !d.cfg.system_libraries['glslang']
-			spirv_cross:   !d.cfg.system_libraries['spirv-cross']
-			native_dir:    d.native_dir()
-		})!
+		for library in native_shaders.libraries(d.cfg.root, native_shaders.Options{
+			os_tag:      d.cfg.target.os
+			musl:        d.cfg.target.abi == 'musl'
+			glslang:     !d.cfg.system_libraries['glslang']
+			spirv_cross: !d.cfg.system_libraries['spirv-cross']
+		}) {
+			deps.archives << d.compile_native(library.name, library.root, library.sources, cxx,
+				library.flags)!
+		}
 		for name, packages in {
 			'glslang':     ['glslang', 'glslang-default-resource-limits']
 			'spirv-cross': ['spirv-cross-c-shared']
@@ -183,7 +185,8 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 		}
 	}
 	if d.cfg.target.darwin() && d.cfg.i18n {
-		deps.archives << native_libintl.build(d.cfg.root, cc.compiler, cc.arguments, d.native_dir())!
+		deps.archives << d.compile_native('intl', native_libintl.source_root(d.cfg.root),
+			native_libintl.sources[..], cc, native_libintl.flags(d.cfg.root))!
 	}
 	d.generate_help_strings()!
 	deps.defines << 'generated_help_strings'
