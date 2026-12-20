@@ -4,7 +4,7 @@
 #include <MetalKit/MetalKit.h>
 #include <dispatch/dispatch.h>
 
-static inline void witty_ui2_macos_configure_render_targets(void *window) {
+static inline void witty_ui_macos_configure_render_targets(void *window) {
     NSView *content = ((NSWindow *)window).contentView;
     if (![content isKindOfClass:[MTKView class]]) return;
     MTKView *view = (MTKView *)content;
@@ -20,7 +20,7 @@ static inline void witty_ui2_macos_configure_render_targets(void *window) {
     }
 }
 
-static inline void witty_ui2_macos_set_display_p3(void *window) {
+static inline void witty_ui_macos_set_display_p3(void *window) {
     CALayer *layer = ((NSWindow *)window).contentView.layer;
     if (![layer isKindOfClass:[CAMetalLayer class]]) return;
     // Both terminal color modes produce Display P3 pixels.
@@ -30,7 +30,7 @@ static inline void witty_ui2_macos_set_display_p3(void *window) {
     CGColorSpaceRelease(space);
 }
 
-static inline void witty_ui2_macos_set_background(void *window, uint32_t color, bool translucent, bool shadow) {
+static inline void witty_ui_macos_set_background(void *window, uint32_t color, bool translucent, bool shadow) {
     NSWindow *native = (NSWindow *)window;
     CALayer *layer = native.contentView.layer;
     if (![layer isKindOfClass:[CAMetalLayer class]]) return;
@@ -42,18 +42,18 @@ static inline void witty_ui2_macos_set_background(void *window, uint32_t color, 
     layer.opaque = !translucent;
 }
 
-static inline double witty_ui2_macos_scale(void *window) {
+static inline double witty_ui_macos_scale(void *window) {
     NSWindow *view = (NSWindow *)window;
     return view ? view.backingScaleFactor : 1;
 }
 
-static inline void witty_ui2_macos_quit(void) {
-    // Terminate after the current UI2 frame. Sokol's application delegate
+static inline void witty_ui_macos_quit(void) {
+    // Terminate after the current UI frame. Sokol's application delegate
     // cleans up the renderer even when the window is borderless.
     dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
 }
 
-static inline bool witty_ui2_macos_resize(void *window, double width, double height) {
+static inline bool witty_ui_macos_resize(void *window, double width, double height) {
     NSWindow *view = (NSWindow *)window;
     if (!view || (view.styleMask & NSWindowStyleMaskFullScreen)) return false;
     [view setContentSize:NSMakeSize(width, height)];

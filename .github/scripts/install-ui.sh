@@ -19,7 +19,7 @@ mkdir -p "$modules"
 temporary=$(mktemp -d "$modules/ui.XXXXXX")
 trap 'rm -rf "$temporary"' EXIT
 git init --quiet "$temporary"
-git -C "$temporary" fetch --quiet --depth 1 "${WITTY_UI_SOURCE:-${WITTY_UI2_SOURCE:-https://github.com/vlang/ui.git}}" "$revision"
+git -C "$temporary" fetch --quiet --depth 1 "${WITTY_UI_SOURCE:-https://github.com/vlang/ui.git}" "$revision"
 git -C "$temporary" -c core.autocrlf=false checkout --quiet --detach FETCH_HEAD
 printf '%s\n' "$revision" > "$temporary/.witty-ui"
 if [[ -f "$destination/.witty-ui" ]]; then

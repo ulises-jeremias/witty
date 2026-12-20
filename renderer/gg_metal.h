@@ -70,9 +70,9 @@ static inline void *witty_gg_metal_pass_command_buffer(void) {
 
 // The UI thread owns the group. Only the group is captured by completion,
 // keeping the command buffer and drawable local to the end-pass hook.
-static dispatch_group_t witty_gg_ui2_readers;
+static dispatch_group_t witty_gg_ui_readers;
 
-static void witty_gg_ui2_window_pass(const void *command, const void *drawable, void *context) {
+static void witty_gg_ui_window_pass(const void *command, const void *drawable, void *context) {
 	if (!drawable) return;
 	dispatch_group_t readers = (__bridge dispatch_group_t)context;
 	dispatch_group_enter(readers);
@@ -82,16 +82,16 @@ static void witty_gg_ui2_window_pass(const void *command, const void *drawable, 
 	}];
 }
 
-static inline bool witty_gg_ui2_tracks_frames(void) {
-	return witty_gg_ui2_readers != NULL;
+static inline bool witty_gg_ui_tracks_frames(void) {
+	return witty_gg_ui_readers != NULL;
 }
 
-static inline void witty_gg_ui2_start_tracking(void) {
-	if (witty_gg_ui2_readers) return;
+static inline void witty_gg_ui_start_tracking(void) {
+	if (witty_gg_ui_readers) return;
 	dispatch_group_t readers = dispatch_group_create();
 	if (!readers) return;
-	if (v_sokol_mtl_set_end_pass_hook(witty_gg_ui2_window_pass, (__bridge void*)readers)) {
-		witty_gg_ui2_readers = readers;
+	if (v_sokol_mtl_set_end_pass_hook(witty_gg_ui_window_pass, (__bridge void*)readers)) {
+		witty_gg_ui_readers = readers;
 		return;
 	}
 #if !__has_feature(objc_arc)
@@ -99,26 +99,26 @@ static inline void witty_gg_ui2_start_tracking(void) {
 #endif
 }
 
-static inline void witty_gg_ui2_wait_for_readers(void) {
-	if (witty_gg_ui2_readers) {
-		dispatch_group_wait(witty_gg_ui2_readers, DISPATCH_TIME_FOREVER);
+static inline void witty_gg_ui_wait_for_readers(void) {
+	if (witty_gg_ui_readers) {
+		dispatch_group_wait(witty_gg_ui_readers, DISPATCH_TIME_FOREVER);
 	}
 }
 
-static inline void witty_gg_ui2_stop_tracking(void) {
-	if (!witty_gg_ui2_readers) return;
-	v_sokol_mtl_set_end_pass_hook(NULL, (__bridge void*)witty_gg_ui2_readers);
-	witty_gg_ui2_wait_for_readers();
+static inline void witty_gg_ui_stop_tracking(void) {
+	if (!witty_gg_ui_readers) return;
+	v_sokol_mtl_set_end_pass_hook(NULL, (__bridge void*)witty_gg_ui_readers);
+	witty_gg_ui_wait_for_readers();
 #if !__has_feature(objc_arc)
-	dispatch_release(witty_gg_ui2_readers);
+	dispatch_release(witty_gg_ui_readers);
 #endif
-	witty_gg_ui2_readers = NULL;
+	witty_gg_ui_readers = NULL;
 }
 #else
-static inline bool witty_gg_ui2_tracks_frames(void) { return false; }
-static inline void witty_gg_ui2_start_tracking(void) {}
-static inline void witty_gg_ui2_wait_for_readers(void) {}
-static inline void witty_gg_ui2_stop_tracking(void) {}
+static inline bool witty_gg_ui_tracks_frames(void) { return false; }
+static inline void witty_gg_ui_start_tracking(void) {}
+static inline void witty_gg_ui_wait_for_readers(void) {}
+static inline void witty_gg_ui_stop_tracking(void) {}
 #endif
 
 #endif

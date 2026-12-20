@@ -31,8 +31,8 @@ $if linux && !renderer_metal ? && !vinix ? {
 	fn C.witty_gg_gl_commit(state voidptr)
 	fn C.witty_gg_gl_restore_ui_state()
 
-	// Terminal rendering and UI2 share a GL context but use separate GFX state.
-	pub fn restore_ui2_opengl_state() {
+	// Terminal rendering and UI share a GL context but use separate GFX state.
+	pub fn restore_ui_opengl_state() {
 		C.witty_gg_gl_restore_ui_state()
 	}
 

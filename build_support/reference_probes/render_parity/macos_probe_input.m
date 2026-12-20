@@ -285,13 +285,13 @@ static void capture_hover(NSView *view, NSString *prefix, BOOL ghostty, NSUInteg
         dispatch_get_main_queue(), ^{ capture_hover(view, prefix, ghostty, step + 1); });
 }
 
-static void wait_for_terminal(NSString *ready, int attempts, BOOL ghostty, bool allow_ui2,
+static void wait_for_terminal(NSString *ready, int attempts, BOOL ghostty, bool allow_ui,
                               void (^dispatch_input)(NSView *)) {
     if (access(ready.fileSystemRepresentation, F_OK) == 0) {
         for (NSWindow *window in NSApplication.sharedApplication.windows) {
             NSView *view = terminal_view(window.contentView, ghostty);
-            // The UI2 viewport probes render a single pane across the content view.
-            if (!view && allow_ui2 &&
+            // The UI viewport probes render a single pane across the content view.
+            if (!view && allow_ui &&
                     [NSStringFromClass(window.contentView.class) isEqualToString:@"_sapp_macos_view"]) {
                 view = window.contentView;
             }
@@ -307,7 +307,7 @@ static void wait_for_terminal(NSString *ready, int attempts, BOOL ghostty, bool 
         exit(EXIT_FAILURE);
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
-        dispatch_get_main_queue(), ^{ wait_for_terminal(ready, attempts - 1, ghostty, allow_ui2, dispatch_input); });
+        dispatch_get_main_queue(), ^{ wait_for_terminal(ready, attempts - 1, ghostty, allow_ui, dispatch_input); });
 }
 
 static bool click_split_zoom_reset(NSWindow *window) {

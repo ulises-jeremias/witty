@@ -12,7 +12,7 @@ $if !renderer_opengl ? {
 		background voidptr, glyphs voidptr, offsets voidptr, indices voidptr, grayscale voidptr,
 		color voidptr, params voidptr, params_size uint) int
 
-	pub fn configure_ui2_window_compute(window voidptr) {
+	pub fn configure_ui_window_compute(window voidptr) {
 		C.witty_window_compute_configure(window)
 	}
 

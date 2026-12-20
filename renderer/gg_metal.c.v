@@ -47,21 +47,21 @@ $if macos && !renderer_opengl ? {
 	fn C.sg_mtl_render_command_encoder() voidptr
 	fn C.v_sokol_mtl_set_end_pass_hook(callback fn (voidptr, voidptr, voidptr), owner voidptr) bool
 
-	fn C.witty_gg_ui2_tracks_frames() bool
-	fn C.witty_gg_ui2_start_tracking()
-	fn C.witty_gg_ui2_wait_for_readers()
-	fn C.witty_gg_ui2_stop_tracking()
+	fn C.witty_gg_ui_tracks_frames() bool
+	fn C.witty_gg_ui_start_tracking()
+	fn C.witty_gg_ui_wait_for_readers()
+	fn C.witty_gg_ui_stop_tracking()
 
-	pub fn start_ui2_metal_frame_tracking() {
-		C.witty_gg_ui2_start_tracking()
+	pub fn start_ui_metal_frame_tracking() {
+		C.witty_gg_ui_start_tracking()
 	}
 
-	pub fn stop_ui2_metal_frame_tracking() {
-		C.witty_gg_ui2_stop_tracking()
+	pub fn stop_ui_metal_frame_tracking() {
+		C.witty_gg_ui_stop_tracking()
 	}
 
-	pub fn wait_for_ui2_metal_readers() {
-		C.witty_gg_ui2_wait_for_readers()
+	pub fn wait_for_ui_metal_readers() {
+		C.witty_gg_ui_wait_for_readers()
 	}
 
 	__global (
@@ -127,8 +127,8 @@ $if macos && !renderer_opengl ? {
 		}
 	}
 
-	// The UI2 scene samples a BGRA8 view of the finished pane.
-	pub fn import_ui2_metal_target(target MetalTarget) !gfx.Image {
+	// The UI scene samples a BGRA8 view of the finished pane.
+	pub fn import_ui_metal_target(target MetalTarget) !gfx.Image {
 		retained := C.witty_gg_metal_retain_import(target.texture)
 		image := gfx.make_image(&gfx.ImageDesc{
 			width: int(target.width)
@@ -139,22 +139,22 @@ $if macos && !renderer_opengl ? {
 		if gfx.query_image_state(image) == .valid { return image }
 		gfx.destroy_image(image)
 		if retained { macos.metal_release(target.texture) }
-		return error('UI2 could not import the Metal terminal frame')
+		return error('UI could not import the Metal terminal frame')
 	}
 
-	pub fn (mut r Renderer) ui2_metal_target() MetalTarget {
+	pub fn (mut r Renderer) ui_metal_target() MetalTarget {
 		r.draw_mutex.lock()
 		defer { r.draw_mutex.unlock() }
 		mut target := r.frames[r.frame_index].target
-		if target.ui2_texture != unsafe { nil } {
-			target.texture = target.ui2_texture
+		if target.ui_texture != unsafe { nil } {
+			target.texture = target.ui_texture
 		}
 		return target
 	}
 
-	// Release a UI2 pane's offscreen render targets after the window's last read.
-	// UI2 draws each pane synchronously on the window thread.
-	pub fn (mut r Renderer) release_ui2_metal_targets() {
+	// Release a UI pane's offscreen render targets after the window's last read.
+	// UI draws each pane synchronously on the window thread.
+	pub fn (mut r Renderer) release_ui_metal_targets() {
 		r.draw_mutex.lock()
 		defer { r.draw_mutex.unlock() }
 		for mut frame in r.frames {
@@ -166,12 +166,12 @@ $if macos && !renderer_opengl ? {
 	}
 
 	// The swapchain's cached drawable can still be from the previous layout.
-	pub fn ui2_metal_drawable_texture(swapchain gfx.Swapchain) voidptr {
+	pub fn ui_metal_drawable_texture(swapchain gfx.Swapchain) voidptr {
 		return C.witty_gg_metal_drawable_texture(swapchain.metal.current_drawable,
 			uint(swapchain.width), uint(swapchain.height))
 	}
 
-	pub fn (mut r Renderer) draw_ui2_metal_window(texture voidptr, width u32, height u32,
+	pub fn (mut r Renderer) draw_ui_metal_window(texture voidptr, width u32, height u32,
 		drawable voidptr, overlay ?WindowComputeOverlay) !WindowMetalDraw {
 		mut request := WindowComputeRequest{
 			drawable: drawable
@@ -386,7 +386,7 @@ $if macos && !renderer_opengl ? {
 		owner := voidptr(&completion)
 		command_buffer := C.witty_gg_metal_pass_command_buffer()
 		if command_buffer != unsafe { nil } {
-			// UI2 can use the end-pass hook for its own window pass.
+			// UI can use the end-pass hook for its own window pass.
 			gg_metal_end_pass(command_buffer, unsafe { nil }, owner)
 			pass.complete()
 		} else {

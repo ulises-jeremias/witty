@@ -12,7 +12,7 @@ $if gcboehm ? {
 fn C.witty_source_startup_sigpipe() int
 fn C.witty_windows_attach_parent_console()
 
-$if windows && app_runtime_ui2 ? {
+$if windows && app_runtime_ui ? {
 	#flag windows -luser32
 	fn C.witty_windows_report_launch_error(message &u16)
 
@@ -41,7 +41,7 @@ pub fn prepare_app() {
 		// Collect earlier during terminal output bursts so the app carries
 		// less spare heap into idle time. Honor the collector's environment override.
 		if os.getenv_opt('GC_FREE_SPACE_DIVISOR') == none {
-			divisor := $if macos && app_runtime_ui2 ? { u32(24) } $else { u32(8) }
+			divisor := $if macos && app_runtime_ui ? { u32(24) } $else { u32(8) }
 			C.GC_set_free_space_divisor(divisor)
 		}
 	}

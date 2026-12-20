@@ -193,7 +193,7 @@ module core
 // the "run" function.
 //
 // This is the core application logic that is shared across all application
-// runtimes (UI2 and embedding hosts). The apprt module provides
+// runtimes (UI and embedding hosts). The apprt module provides
 // the platform-specific implementation, and this module contains the
 // platform-independent logic.
 

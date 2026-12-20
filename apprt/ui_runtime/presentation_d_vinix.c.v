@@ -1,4 +1,4 @@
-module ui2_runtime
+module ui_runtime
 
 import apprt
 import os
@@ -7,7 +7,7 @@ import ui
 
 #include <sys/mman.h>
 #include <unistd.h>
-#include "@VMODROOT/apprt/ui2_runtime/vinix_surface.h"
+#include "@VMODROOT/apprt/ui_runtime/vinix_surface.h"
 
 @[typedef]
 struct C.witty_vinix_surface {}

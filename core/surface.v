@@ -5292,7 +5292,7 @@ fn (cfg &DerivedConfig) initial_window_size(size rendererpkg.Size, content_scale
 	}
 }
 
-// initial_window_size supplies the logical size for a UI2 window at creation.
+// initial_window_size supplies the logical size for a UI window at creation.
 pub fn (mut app App) initial_window_size(config &configpkg.Config) !apprt.InitialSize {
 	mut derived := DerivedConfig.from_config(config)!
 	defer { derived.deinit() }

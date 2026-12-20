@@ -1,10 +1,10 @@
-module ui2_runtime
+module ui_runtime
 
 import input
 import log
 import ui
 
-// Hosted UI2 delivers terminal escape sequences or UTF-8 from the compositor.
+// Hosted UI delivers terminal escape sequences or UTF-8 from the compositor.
 fn vinix_key(text string, normalized string) bool {
 	mut app := g_app
 	if !app.ready { return false }

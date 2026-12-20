@@ -1,4 +1,4 @@
-module ui2_runtime
+module ui_runtime
 
 import apprt
 import renderer
@@ -21,7 +21,7 @@ fn (p PanePresentation) deinit() {
 fn (mut pane Pane) enable_presentation() {}
 
 fn (mut tab Tab) release_presentation() {
-	renderer.wait_for_ui2_metal_readers()
+	renderer.wait_for_ui_metal_readers()
 	mut iterator := tab.tree.iterator()
 	for {
 		entry := iterator.next() or { break }
@@ -32,11 +32,11 @@ fn (mut tab Tab) release_presentation() {
 
 fn (mut pane Pane) release_presentation() {
 	pane.clear_presentation()
-	pane.surface.renderer.release_ui2_metal_targets()
+	pane.surface.renderer.release_ui_metal_targets()
 }
 
 fn (mut pane Pane) destroy_presentation() {
-	renderer.wait_for_ui2_metal_readers()
+	renderer.wait_for_ui_metal_readers()
 	pane.clear_presentation()
 }
 
@@ -55,7 +55,7 @@ fn render_window_pane(id string, scale f64, swapchain gfx.Swapchain) ui.WindowSu
 	}
 	mut pane := app.active_pane() or { return .unhandled }
 	if pane.element_id() != id { return .unhandled }
-	texture := renderer.ui2_metal_drawable_texture(swapchain)
+	texture := renderer.ui_metal_drawable_texture(swapchain)
 	if texture == unsafe { nil } { return .retry }
 	size := apprt.SurfaceSize{ width: u32(swapchain.width), height: u32(swapchain.height) }
 	prepare_pane_size(mut pane, size, scale) or {
@@ -63,8 +63,8 @@ fn render_window_pane(id string, scale f64, swapchain gfx.Swapchain) ui.WindowSu
 		quit_window()
 		return .retry
 	}
-	renderer.wait_for_ui2_metal_readers()
-	drawn := pane.surface.renderer.draw_ui2_metal_window(texture, size.width, size.height,
+	renderer.wait_for_ui_metal_readers()
+	drawn := pane.surface.renderer.draw_ui_metal_window(texture, size.width, size.height,
 		swapchain.metal.current_drawable, app.window_compute_overlay(pane, scale)) or {
 		app.failure = err
 		quit_window()
@@ -79,7 +79,7 @@ fn render_window_pane(id string, scale f64, swapchain gfx.Swapchain) ui.WindowSu
 	return if drawn == .presented { .presented } else { .drawn }
 }
 
-// Render the optional scroll thumb with the terminal. Widget scenes use UI2's regular pass.
+// Render the optional scroll thumb with the terminal. Widget scenes use UI's regular pass.
 fn (app &App) window_compute_overlay(pane &Pane, scale f64) ?renderer.WindowComputeOverlay {
 	$if show_fps ? { return none }
 	if app.dialog != none || app.context_menu != none || app.palette || app.toast != ''
@@ -108,16 +108,16 @@ fn (app &App) window_compute_overlay(pane &Pane, scale f64) ?renderer.WindowComp
 
 
 fn prepare_draw(_ apprt.SurfaceSize) ! {
-	renderer.wait_for_ui2_metal_readers()
+	renderer.wait_for_ui_metal_readers()
 }
 
 fn restore_ui_state() {}
 
 fn (mut pane Pane) present() !bool {
-	target := pane.surface.renderer.ui2_metal_target()
+	target := pane.surface.renderer.ui_metal_target()
 	if target.texture == unsafe { nil } { return false }
 	if pane.presentation.texture != target.texture {
-		image := renderer.import_ui2_metal_target(target)!
+		image := renderer.import_ui_metal_target(target)!
 		pane.presentation.deinit()
 		pane.presentation = PanePresentation{ texture: target.texture, image: image }
 	}

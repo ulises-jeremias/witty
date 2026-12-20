@@ -1,4 +1,4 @@
-module ui2_runtime
+module ui_runtime
 
 import input
 import log

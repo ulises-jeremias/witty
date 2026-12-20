@@ -60,7 +60,7 @@ fn xml_escape(text string) string {
 // operations. No Swift implementation is linked into the translated host.
 pub fn (d Driver) build_macos_app(native_only bool) !string {
 	if d.cfg.target.os != 'macos' { return error('macOS app requires a macOS target') }
-	if d.cfg.app_runtime != 'ui2' { return error('the macOS app requires the UI2 runtime') }
+	if d.cfg.app_runtime != 'ui' { return error('the macOS app requires the UI runtime') }
 	d.install_resources()!
 	d.install_locales()!
 	// Xcodebuild always depends on the source placeholder, even when docs
