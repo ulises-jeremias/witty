@@ -338,9 +338,6 @@ fn action_commands(action ActionTag) []Command {
 				cmd(ActionResetWindowSize{}, 'Reset Window Size', 'Reset the window size to the default.'),
 			]
 		}
-		.inspector {
-			[cmd(ActionInspector{ value: .toggle }, 'Toggle Inspector', 'Toggle the inspector.')]
-		}
 		.show_on_screen_keyboard {
 			[cmd(ActionShowOnScreenKeyboard{}, 'Show On-Screen Keyboard', 'Show the on-screen keyboard if present.')]
 		}

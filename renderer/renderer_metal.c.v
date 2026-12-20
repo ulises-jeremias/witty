@@ -256,7 +256,7 @@ $if renderer_metal ?|| ( ( macos || ios ) && !renderer_opengl ?) {
 		$if macos && !renderer_opengl ? {
 			if target := window {
 				if target.compute != unsafe { nil } && C.witty_window_compute_can_write(target.texture)
-					&& self.images.kitty_placements.len == 0 && self.images.overlay_placements.len == 0 {
+					&& self.images.kitty_placements.len == 0 {
 					window_request = target.compute
 					if C.witty_window_raster_cpu_writable(target.texture) {
 						window_request.result = self.draw_window_raster(mut frame_state.window_raster,
@@ -373,7 +373,6 @@ $if renderer_metal ?|| ( ( macos || ios ) && !renderer_opengl ?) {
 			}
 		})
 		self.images.draw(&self.api, self.shaders.image, frame_state.uniforms, mut pass, .kitty_above_text)
-		self.images.draw(&self.api, self.shaders.image, frame_state.uniforms, mut pass, .overlay)
 		for index, pipeline in self.shaders.post_pipelines {
 			pass.complete()
 			input_index := index % 2

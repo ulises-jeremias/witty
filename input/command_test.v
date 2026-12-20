@@ -9,8 +9,8 @@ module input
 fn test_command_defaults() {
 	assert command_defaults.len > 0
 	assert command_defaults.len == command_defaults_c.len
-	assert action_tags().len == 82
-	assert command_defaults.len == 87
+	assert action_tags().len == 81
+	assert command_defaults.len == 86
 	for i in 1 .. command_defaults.len {
 		assert !command_defaults[i].less_than(command_defaults[i - 1])
 	}

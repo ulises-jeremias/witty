@@ -11,7 +11,7 @@ explicitly non-100% status and known divergences.
   - cli/ (18 files) — CLI commands
   - font/ (15 files) — font subsystem gaps
   - benchmark/ (12 files) — entire benchmark suite
-  - inspector/ (10 files) — inspector widgets
+  - inspector/ (10 files) — inspector widgets (Witty has no inspector: Dear ImGui was removed)
   - datastruct/ (10 files) — data structures
   - synthetic/ (9 files), lib/ (8 files), unicode/ (8 files), simd/
   (6 files) — entire modules

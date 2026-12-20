@@ -303,9 +303,6 @@ import zig_fmt
 // if the window is fullscreen.
 //
 // Only implemented on macOS.
-// Control the visibility of the terminal inspector.
-//
-// Valid arguments: `toggle`, `show`, `hide`.
 // Show the on-screen keyboard if one is present.
 //
 // Open the configuration file in the default OS editor.
@@ -1687,12 +1684,6 @@ pub struct ActionEqualizeSplits {}
 // Reset the window to the default size.
 pub struct ActionResetWindowSize {}
 
-// Control the visibility of the terminal inspector.
-pub struct ActionInspector {
-pub:
-	value InspectorMode
-}
-
 // Show the on-screen keyboard.
 pub struct ActionShowOnScreenKeyboard {}
 
@@ -1813,7 +1804,6 @@ pub type Action = ActionActivateKeyTable
 	| ActionGotoWindow
 	| ActionIgnore
 	| ActionIncreaseFontSize
-	| ActionInspector
 	| ActionJumpToPrompt
 	| ActionLastTab
 	| ActionMoveTab
@@ -1925,7 +1915,6 @@ pub enum ActionTag as u8 {
 	resize_split
 	equalize_splits
 	reset_window_size
-	inspector
 	show_on_screen_keyboard
 	open_config
 	reload_config
@@ -2012,7 +2001,6 @@ pub fn (a Action) tag() ActionTag {
 		ActionResizeSplit { .resize_split }
 		ActionEqualizeSplits { .equalize_splits }
 		ActionResetWindowSize { .reset_window_size }
-		ActionInspector { .inspector }
 		ActionShowOnScreenKeyboard { .show_on_screen_keyboard }
 		ActionOpenConfig { .open_config }
 		ActionReloadConfig { .reload_config }
@@ -2192,9 +2180,6 @@ pub fn (a Action) hash() u64 {
 		ActionCopyToClipboard {
 			hasher.put_u8(u8(a.value))
 		}
-		ActionInspector {
-			hasher.put_u8(u8(a.value))
-		}
 		ActionCloseTab {
 			hasher.put_u8(u8(a.value))
 		}
@@ -2252,7 +2237,6 @@ pub fn (a Action) format() string {
 		ActionNavigateSearch { '${name}:${a.value}' }
 		ActionAdjustSelection { '${name}:${adjust_selection_name(a.value)}' }
 		ActionCopyToClipboard { '${name}:${a.value}' }
-		ActionInspector { '${name}:${a.value}' }
 		ActionCloseTab { '${name}:${a.value}' }
 		ActionCrash { '${name}:${crash_thread_name(a.value)}' }
 		ActionResizeSplit { '${name}:${a.value.direction},${a.value.amount}' }
@@ -2405,12 +2389,6 @@ pub fn WriteScreen.parse(param string) !WriteScreen {
 
 pub fn (self WriteScreen) format() string {
 	return '${self.action},${self.emit}'
-}
-
-pub enum InspectorMode as u8 {
-	toggle
-	show
-	hide
 }
 
 pub enum CloseTabMode as u8 {
@@ -2613,11 +2591,6 @@ pub fn Action.parse(input_str string) !Action {
 		.resize_split {
 			return ActionResizeSplit{
 				value: parse_resize_split(param)!
-			}
-		}
-		.inspector {
-			return ActionInspector{
-				value: parse_inspector_mode(param)!
 			}
 		}
 		.close_tab {
@@ -2905,15 +2878,6 @@ fn parse_goto_window(s string) !GotoWindow {
 	return match s {
 		'previous' { .previous }
 		'next' { .next }
-		else { error('InvalidFormat') }
-	}
-}
-
-fn parse_inspector_mode(s string) !InspectorMode {
-	return match s {
-		'toggle' { .toggle }
-		'show' { .show }
-		'hide' { .hide }
 		else { error('InvalidFormat') }
 	}
 }

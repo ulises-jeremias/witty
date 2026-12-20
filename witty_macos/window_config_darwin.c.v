@@ -329,7 +329,7 @@ pub fn apply_native_window_config(view voidptr, config NativeWindowConfig, initi
 	data.preferred_opacity = preferred_opacity
 	data.force_opaque = force_opaque
 	// syncAppearance receives the controller's focused SurfaceView. Keep it
-	// when an inspector/palette later becomes the window's first responder.
+	// when the command palette later becomes the window's first responder.
 	if msg_bool1(view, 'isKindOfClass:', get_class('VTTerminalView')) { data.focused_view = ObjId(view) }
 	if !data.tabs_tahoe { msg_void1(data.title_label, 'setStringValue:', msg_id(window, 'title')) }
 	// Ventura chrome follows the surface config; its appearance override

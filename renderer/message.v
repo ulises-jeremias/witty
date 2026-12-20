@@ -15,7 +15,6 @@ pub type RendererMessage = CrashMessage
 	| ChangeConfigMessage
 	| SearchViewportMatchesMessage
 	| SearchSelectedMatchMessage
-	| InspectorMessage
 	| MacosDisplayIdMessage
 
 // Purposely crash the renderer. This is used for testing and debugging.
@@ -78,12 +77,6 @@ pub:
 pub struct SearchSelectedMatchMessage {
 pub:
 	match_ ?highlight.Flattened
-}
-
-// Activate or deactivate the inspector.
-pub struct InspectorMessage {
-pub:
-	active bool
 }
 
 // The macOS display ID has changed for the window.

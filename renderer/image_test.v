@@ -164,52 +164,13 @@ fn test_image_id_z_ordering_kitty() {
 	assert !b.z_less_than(a)
 }
 
-fn test_image_id_z_ordering_kitty_before_overlay() {
-	a := ImageId(KittyImageId{ id: 1 })
-	b := ImageId(OverlayImageId{})
-	// Kitty images always sort before non-kitty images
-	assert a.z_less_than(b)
-	assert !b.z_less_than(a)
-}
-
-fn test_image_id_z_ordering_overlay_same() {
-	a := ImageId(OverlayImageId{})
-	b := ImageId(OverlayImageId{})
-	// No sensible ordering for identical types
-	assert !a.z_less_than(b)
-	assert !b.z_less_than(a)
-}
-
 // Test ImageRenderState creation and deinit.
 fn test_image_render_state_empty() {
 	mut state := ImageRenderState.empty()
 	assert state.images.len == 0
 	assert state.kitty_placements.len == 0
-	assert state.overlay_placements.len == 0
 	assert !state.kitty_virtual
 	state.deinit()
-}
-
-fn test_overlay_update_prepares_image_and_placement() ! {
-	mut state := ImageRenderState.empty()
-	mut overlay := Overlay.init(Size{ screen: ScreenSize{ width: 2, height: 3 } })!
-	overlay.surface.clear(0x07070707)
-	state.overlay_update(overlay)
-
-	assert overlay_image_key in state.images
-	entry := state.images[overlay_image_key] or { panic('missing overlay image') }
-	assert entry.image is ImagePending
-	pending := entry.image.get_pending() or { panic('missing pending overlay') }
-	assert pending.width == 2
-	assert pending.height == 3
-	assert pending.pixel_format == .rgba
-	assert pending.data == []u8{len: 2 * 3 * 4, init: 7}
-	assert state.overlay_placements.len == 1
-	placement := state.overlay_placements[0]
-	assert placement.width == 2
-	assert placement.height == 3
-	assert placement.source_width == 2
-	assert placement.source_height == 3
 }
 
 fn test_kitty_update_reads_terminal_storage() ! {
@@ -385,7 +346,6 @@ fn test_draw_placements_enum() {
 	assert u8(DrawPlacements.kitty_below_bg) == 0
 	assert u8(DrawPlacements.kitty_below_text) == 1
 	assert u8(DrawPlacements.kitty_above_text) == 2
-	assert u8(DrawPlacements.overlay) == 3
 }
 
 fn test_image_union_retains_source_variants() {

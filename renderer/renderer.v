@@ -102,7 +102,6 @@ module renderer
 // We reset the terminal state after ~100,000 frames (about 10 to
 // 15 minutes at 120Hz) to prevent wasted memory buildup from
 // a large screen.
-// Our overlay state, if any.
 // Swap chain which maintains multiple copies of the state needed to
 // render a frame, so that we can start building the next frame while
 // the previous frame is still being processed on the GPU.
@@ -338,8 +337,6 @@ module renderer
 // Not a critical error, we just won't show highlights.
 // From this point forward no more errors.
 // Reset our dirty state after updating.
-// Rebuild the overlay image if we have one. We can do this
-// outside of any critical areas.
 // Acquire the draw mutex for all remaining state updates.
 // Build our GPU cells
 // This means we weren't able to allocate our buffer
@@ -352,9 +349,6 @@ module renderer
 // If we're on macOS and have glass styles, we remove
 // the background opacity because the glass effect handles
 // it.
-// Prepare our overlay image for upload (or unload). This
-// has to use our general allocator since it modifies
-// state that survives frames.
 // Update custom shader uniforms that depend on terminal state.
 // Notify our shaper we're done for the frame. For some shapers,
 // such as CoreText, this triggers off-thread cleanup logic.
@@ -422,8 +416,6 @@ module renderer
 // Kitty images between cell backgrounds and text.
 // Text.
 // Kitty images in front of text.
-// Debug overlay. We do this before any custom shader state
-// because our debug overlay is aligned with the grid.
 // If we have custom shaders, then we render them.
 // Sync our uniforms.
 // Callback from the graphics API when a frame is completed.
@@ -519,28 +511,6 @@ module renderer
 // exactly correct since it is frame time, not exact focus
 // time, but focus time on its own isn't exactly correct anyways
 // since it comes async from a message.
-// Build the overlay as configured. Returns null if there is no
-// overlay currently configured.
-// const start = std.time.Instant.now() catch unreachable;
-// const start_micro = std.time.microTimestamp();
-// defer {
-//     const end = std.time.Instant.now() catch unreachable;
-//     log.warn(
-//         "[rebuildOverlay time] start_micro={} duration={}ns",
-//         .{ start_micro, end.since(start) / std.time.ns_per_us },
-//     );
-// }
-// If we have no features enabled, don't build an overlay.
-// If we had a previous overlay, deallocate it.
-// If we had a previous overlay, clear it. Otherwise, init.
-// Verify that our overlay size matches our screen
-// size as we know it now. If not, deinit and reinit.
-// Note: these intCasts are always safe because z2d
-// stores as i32 but we always init with a u32.
-// We also depend on cell size.
-// Everything matches, so we can just reset the surface
-// and redraw.
-// If we reached this point we want to reset our overlay.
 // Convert the terminal state to GPU cells stored in CPU memory. These
 // are then synced to the GPU in the next frame. This only updates CPU
 // memory and doesn't touch the GPU.
@@ -813,11 +783,9 @@ pub mut:
 	// at compile time as Ghostty does (see platform_*.c.v).
 	api GraphicsAPI
 
-	// GPU-side image state (Kitty graphics and debug overlays).
+	// GPU-side image state (Kitty graphics).
 	images ImageRenderState
 	kitty_animation_deadline ?u64
-	// CPU-side inspector overlay surface, when at least one feature is enabled.
-	overlay ?Overlay
 
 	// Compiled built-in and custom shader pipelines.
 	shaders GraphicsShaders
@@ -999,10 +967,6 @@ pub fn (mut self Renderer) deinit() {
 	self.shaders.deinit()
 
 	self.images.deinit()
-	if mut overlay := self.overlay {
-		overlay.deinit()
-	}
-	self.overlay = none
 	if mut image := self.bg_image {
 		image.deinit()
 	}
@@ -1194,7 +1158,6 @@ mut:
 	mouse            RenderMouse
 	preedit          ?RenderPreedit
 	scrollbar        terminal.Scrollbar
-	overlay_features []OverlayFeature
 }
 
 // Update the frame data.
@@ -1253,11 +1216,6 @@ pub fn (mut self Renderer) update_frame(state &RenderState, cursor_blink_visible
 		}
 	}
 
-	// Rebuild the inspector overlay after terminal-state highlights have been
-	// updated, matching Ghostty's renderer update order.
-	self.rebuild_overlay(critical.overlay_features) or {
-		log.warn('error rebuilding overlay surface err=${err}')
-	}
 	if self.draw_mutex != unsafe { nil } {
 		self.draw_mutex.lock()
 	}
@@ -1289,10 +1247,6 @@ pub fn (mut self Renderer) update_frame(state &RenderState, cursor_blink_visible
 		self.terminal_state.colors.background.b,
 		bg_alpha,
 	]!
-
-	// Prepare the rebuilt overlay image for upload, or unload the prior image
-	// when every overlay feature has been disabled.
-	self.images.overlay_update(self.overlay)
 
 	// Update custom shader uniforms that depend on terminal state.
 	self.update_custom_shader_uniforms_from_state()
@@ -1408,46 +1362,12 @@ fn (mut self Renderer) update_frame_critical(state &RenderState) ?UpdateFrameCri
 		}
 	}
 
-	overlay_features := state.inspector_overlay_features()
-
 	return UpdateFrameCritical{
 		links:            links
 		mouse:            state.mouse
 		preedit:          preedit
 		scrollbar:        scrollbar
-		overlay_features: overlay_features
 	}
-}
-
-// rebuild_overlay builds or reuses the CPU overlay surface for the selected
-// inspector features. Size and cell metrics are part of the cached surface's
-// identity, exactly as in Ghostty's generic renderer.
-fn (mut self Renderer) rebuild_overlay(features []OverlayFeature) ! {
-	if features.len == 0 {
-		if mut old := self.overlay {
-			old.deinit()
-		}
-		self.overlay = none
-		return
-	}
-
-	terminal_size := self.size.terminal()
-	if mut current := self.overlay {
-		if current.width() == terminal_size.width && current.height() == terminal_size.height
-			&& current.cell_size.width == self.size.cell.width
-			&& current.cell_size.height == self.size.cell.height {
-			current.reset()
-			current.apply_features(&self.terminal_state, features)
-			self.overlay = current
-			return
-		}
-		current.deinit()
-		self.overlay = none
-	}
-
-	mut overlay := Overlay.init(self.size)!
-	overlay.apply_features(&self.terminal_state, features)
-	self.overlay = overlay
 }
 
 fn render_flattened_highlight(src highlight.Flattened) terminal.RenderFlattenedHighlight {

@@ -32,7 +32,6 @@ $if renderer_metal ?|| ( ( macos || ios ) && !renderer_opengl ?) {
 				start := int(self.kitty_text_end)
 				self.kitty_placements[start..]
 			}
-			.overlay { self.overlay_placements }
 		}
 		for placement in placements {
 			entry := self.images[image_key(placement.image_id)] or { continue }

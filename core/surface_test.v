@@ -1,7 +1,6 @@
 module core
 
 import input
-import inspector as inspectorpkg
 import apprt
 import terminal
 import configpkg
@@ -315,8 +314,6 @@ fn test_binding_actions_use_canonical_runtime_payloads() {
 	assert surf.perform_binding_action(input.ActionResizeSplit{ value: input.SplitResizeParameter{ direction: .right, amount: 7 } })!
 	assert action_value[apprt.ResizeSplit](runtime.actions.last().data).direction == apprt.ResizeSplitDirection.right
 	assert action_value[apprt.ResizeSplit](runtime.actions.last().data).amount == 7
-	assert surf.perform_binding_action(input.ActionInspector{ value: .show })!
-	assert action_value[apprt.InspectorAction](runtime.actions.last().data) == apprt.InspectorAction.show
 	assert surf.perform_binding_action(input.ActionPreviousTab{})!
 	assert action_value[apprt.GotoTab](runtime.actions.last().data) == apprt.GotoTab.previous
 	assert surf.perform_binding_action(input.ActionGotoTab{ value: 7 })!
@@ -347,30 +344,6 @@ fn test_surface_key_binding_applies_modifier_remap() {
 	assert !flags.global()
 }
 
-fn test_surface_inspector_records_owned_key_and_pty_data() {
-	mut surf := make_test_surface()
-	surf.activate_inspector()!
-
-	mut event := input.KeyEvent{
-		action:              .press
-		key:                 .key_x
-		utf8:                'x'
-		unshifted_codepoint: u32(`x`)
-	}
-	assert surf.key_callback(event)! == .consumed
-	event.utf8 = 'changed'
-
-	insp := surf.inspector or {
-		assert false, 'inspector unexpectedly inactive'
-		return
-	}
-	assert insp.key_events.len == 1
-	assert insp.key_events[0].event.utf8 == 'x'
-	assert insp.key_events[0].pty == [u8(`x`)]
-
-	surf.deactivate_inspector()
-}
-
 fn test_all_binding_performs_on_every_surface() ! {
 	mut app := App{
 		mailbox: MailboxQueue.create()!
@@ -397,57 +370,6 @@ fn test_all_binding_performs_on_every_surface() ! {
 	assert a.key_callback(input.KeyEvent{ action: .press, key: .f3 })! == .consumed
 	assert runtime_a.actions.any(it.action == .toggle_fullscreen)
 	assert runtime_b.actions.any(it.action == .toggle_fullscreen)
-}
-
-fn test_surface_inspector_records_consumed_binding() {
-	mut surf := make_test_surface()
-	surf.config.keybind.set.put(input.Trigger{
-		key: input.TriggerKeyPhysical{ key: .f1 }
-	}, input.ActionScrollToTop{})
-	surf.config.keybind.set.put(input.Trigger{
-		key: input.TriggerKeyPhysical{ key: .f2 }
-	}, input.ActionIgnore{})
-	surf.activate_inspector()!
-	defer {
-		surf.deactivate_inspector()
-	}
-
-	assert surf.key_callback(input.KeyEvent{ action: .press, key: .f1 })! == .consumed
-	// Ghostty returns the ignored effect before recording a consumed binding.
-	assert surf.key_callback(input.KeyEvent{ action: .press, key: .f2 })! == .ignored
-	insp := surf.inspector or {
-		assert false, 'inspector unexpectedly inactive'
-		return
-	}
-	assert insp.key_events.len == 2
-	assert insp.key_events[0].binding.len == 1
-	assert insp.key_events[0].binding[0].tag() == .scroll_to_top
-	assert insp.key_events[0].pty.len == 0
-	assert insp.key_events[1].binding.len == 0
-}
-
-fn test_surface_inspector_records_mouse_position() {
-	mut surf := make_test_surface()
-	surf.size = make_test_size()
-	surf.activate_inspector()!
-	defer {
-		surf.deactivate_inspector()
-	}
-
-	surf.cursor_pos_callback(apprt.CursorPos{ x: 25, y: 45 }, none)!
-
-	insp := surf.inspector or {
-		assert false, 'inspector unexpectedly inactive'
-		return
-	}
-	assert insp.mouse.last_xpos == 25
-	assert insp.mouse.last_ypos == 45
-	point := insp.mouse.last_point or {
-		assert false, 'inspector mouse point was not recorded'
-		return
-	}
-	assert point.x == 2
-	assert point.y == 2
 }
 
 fn test_surface_mouse_buttons_use_canonical_enum_indices() {
@@ -1618,22 +1540,7 @@ fn test_surface_rectangle_selection_logic() {
 }
 
 fn encode_test_key(mut surf Surface, ev KeyEvent) ?termiopkg.WriteReq {
-	mut inspector_event := inspectorpkg.KeyEvent{}
-	return surf.encode_key(ev, false, mut inspector_event)
-}
-
-fn test_encode_key_copies_pty_data_to_inspector_event() {
-	mut surf := make_test_surface()
-	mut inspector_event := inspectorpkg.KeyEvent{}
-	req := surf.encode_key(KeyEvent{
-		key:    .key_a
-		action: .press
-		utf8:   'a'
-	}, true, mut inspector_event) or {
-		assert false, 'expected write req'
-		return
-	}
-	assert inspector_event.pty == req.slice()
+	return surf.encode_key(ev)
 }
 
 fn test_encode_key_text() {

@@ -14,7 +14,7 @@ fn native_action_is_void(action apprt.ActionKey) bool {
 	return action in [.start_search, .end_search, .search_total, .search_selected, .key_sequence,
 		.key_table, .progress_report, .readonly, .ring_bell, .renderer_health, .mouse_shape,
 		.mouse_visibility, .mouse_over_link, .desktop_notification, .float_window, .pwd,
-		.reset_window_size, .inspector, .render_inspector, .toggle_command_palette, .scrollbar,
+		.reset_window_size, .toggle_command_palette, .scrollbar,
 		.color_change, .set_title, .initial_size, .cell_size, .equalize_splits,
 		.toggle_fullscreen, .close_tab, .close_window, .toggle_maximize, .toggle_background_opacity,
 		.secure_input, .check_for_updates, .toggle_visibility]
@@ -157,16 +157,6 @@ fn runtime_native_action(app &apprt.App, target apprt.Target, state ?&TermState,
 				controller.force_opaque = !controller.force_opaque
 				sync_native_window(current)
 			}
-			return true
-		}
-		.inspector {
-			if data is apprt.InspectorAction {
-				overlay.control_inspector(int(data))
-				return true
-			}
-		}
-		.render_inspector {
-			overlay.render_inspector()
 			return true
 		}
 		.scrollbar {

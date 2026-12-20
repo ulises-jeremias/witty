@@ -37,7 +37,6 @@ module renderer
 // This is true when a blinking cursor should be visible and false
 // when it should not be visible. This is toggled on a timer by the
 // thread automatically.
-// This is true when the inspector is active.
 // This is true when the view is visible. This is used to determine
 // if we should be rendering or not.
 // This is true when the view is focused. This defaults to true
@@ -235,14 +234,6 @@ fn (mut self ThreadFlags) set_cursor_blink_visible(value bool) {
 
 fn (mut self ThreadFlags) toggle_cursor_blink_visible() {
 	self.value ^= 0b0001
-}
-
-fn (self ThreadFlags) has_inspector() bool {
-	return self.value & 0b0010 != 0
-}
-
-fn (mut self ThreadFlags) set_has_inspector(value bool) {
-	self.set(0b0010, value)
 }
 
 fn (self ThreadFlags) visible() bool {
@@ -699,9 +690,6 @@ fn (mut self RendererThread) drain_mailbox() ! {
 				}
 				self.renderer.search_selected_match = msg.match_
 				self.renderer.search_matches_dirty = true
-			}
-			InspectorMessage {
-				self.flags.set_has_inspector(msg.active)
 			}
 			MacosDisplayIdMessage {
 				self.renderer.set_macos_display_id(msg.display_id)!

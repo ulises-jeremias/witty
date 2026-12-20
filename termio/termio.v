@@ -149,10 +149,6 @@ module termio
 // non-blink state so it is rendered if visible. If we're under
 // HEAVY read load, we don't want to send a ton of these so we
 // use a timer under the covers
-// If we have an inspector, we enter SLOW MODE because we need to
-// process a byte at a time alternating between the inspector handler
-// and the termio handler. This is very slow compared to our optimizations
-// below but at least users only pay for it if they're using the inspector.
 // If our stream handling caused messages to be sent to the mailbox
 // thread, then we need to wake it up so that it processes them.
 // Sends a DSR response for the current color scheme to the pty.
@@ -860,20 +856,7 @@ fn (mut t Termio) process_output_locked(buf []u8) {
 			datastruct.blocking_queue_instant)
 	}
 
-	// If the inspector is active, use Ghostty's slow path: process a byte at a
-	// time, record each raw action with pre-dispatch terminal state, and then
-	// apply the semantic actions. Normal operation retains the bulk fast path.
-	if !isnil(t.renderer_state.inspector) {
-		for i, byte in buf {
-			t.renderer_state.record_inspector_pty_read(buf[i..i + 1]) or {
-				log.error('error recording pty read in inspector err=${err}')
-			}
-
-			t.terminal_stream.next(byte) or { log.error('error processing terminal data: ${err}') }
-		}
-	} else {
-		t.terminal_stream.next_slice(buf) or { log.error('error processing terminal data: ${err}') }
-	}
+	t.terminal_stream.next_slice(buf) or { log.error('error processing terminal data: ${err}') }
 
 	// If our stream handling caused messages to be sent to the mailbox
 	// thread, then we need to wake it up so that it processes them.
@@ -971,14 +954,6 @@ fn (self ThreadFlags) linefeed_mode() bool {
 
 fn (mut self ThreadFlags) set_linefeed_mode(value bool) {
 	self.set(0b010, value)
-}
-
-fn (self ThreadFlags) has_inspector() bool {
-	return self.value & 0b100 != 0
-}
-
-fn (mut self ThreadFlags) set_has_inspector(value bool) {
-	self.set(0b100, value)
 }
 
 fn (mut self ThreadFlags) set(mask u8, enabled bool) {
@@ -1246,9 +1221,6 @@ fn (mut self Thread) drain_mailbox(mut cb CallbackData) ! {
 			MessageChangeConfig {
 				io.change_config(mut data, &message.config)!
 			}
-			MessageInspector {
-				self.flags.set_has_inspector(message.value)
-			}
 			renderer.Size {
 				self.handle_resize(mut cb, message)
 			}
@@ -1483,12 +1455,6 @@ pub:
 	config DerivedConfig
 }
 
-// Activate or deactivate the inspector.
-pub struct MessageInspector {
-pub:
-	value bool
-}
-
 // Request a size report is sent to the pty ([in-band
 // size report, mode 2048](https://gist.github.com/rockorager/e695fb2924d36b2bcf1fff4a3704bd83) and
 // [XTWINOPS](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h4-Functions-using-CSI-_-ordered-by-the-final-character-lparen-s-rparen:CSI-Ps;Ps;Ps-t.1EB0)).
@@ -1562,7 +1528,6 @@ pub type Message = MessageChangeConfig
 	| MessageColorSchemeReport
 	| MessageCrash
 	| MessageFocused
-	| MessageInspector
 	| MessageJumpToPrompt
 	| MessageLinefeedMode
 	| MessageScrollViewport
@@ -1580,7 +1545,6 @@ pub fn (self Message) kind() MessageKind {
 		MessageColorSchemeReport { .color_scheme_report }
 		MessageCrash { .crash }
 		MessageChangeConfig { .change_config }
-		MessageInspector { .inspector }
 		renderer.Size { .resize }
 		MessageSizeReport { .size_report }
 		MessageClearScreen { .clear_screen }
@@ -1600,7 +1564,6 @@ pub enum MessageKind as u8 {
 	color_scheme_report       = 0
 	crash                     = 1
 	change_config             = 2
-	inspector                 = 3
 	resize                    = 4
 	size_report               = 5
 	clear_screen              = 6

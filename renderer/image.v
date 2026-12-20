@@ -30,14 +30,6 @@ module renderer
 // Get the texture
 // Create our vertex buffer, which is always exactly one item.
 // future(mitchellh): we can group rendering multiple instances of a single image
-// Update our overlay state. Null value deletes any existing overlay.
-// If we don't have an overlay, remove any existing one.
-// For transmit time we always just use the current time
-// and overwrite the overlay.
-// Ensure we have space for our overlay placement. Do this before
-// we upload our image so we don't have to deal with cleaning
-// that up.
-// Setup our image.
 // Setup our placement
 // Returns true if the Kitty graphics state requires an update based
 // on the terminal state and our internal state.
@@ -135,11 +127,7 @@ module renderer
 // to worry about ID collisions.
 // Image sent to the terminal state via the kitty graphics protocol.
 // The value is the ID assigned by the terminal.
-// Debug overlay. This is always composited down to a single
-// image for now. In the future we can support layers here if we want.
 // Z-ordering tie-breaker for images with the same z value.
-// If our tags aren't the same, we sort by tag.
-// Kitty images always sort before (lower z) non-kitty images.
 // No sensical ordering
 // The map used for storing images.
 // The state for a single image that is to be rendered.
@@ -204,28 +192,19 @@ module renderer
 // --- Original Ghostty Comments End: src/renderer/image.zig
 
 import terminal
-import time
 import wuffs.swizzle
-
-const overlay_image_key = u64(1) << 32
 
 fn kitty_image_key(id u32) u64 {
 	return u64(id)
 }
 
 fn image_key(id ImageId) u64 {
-	return match id {
-		KittyImageId { kitty_image_key(id.id) }
-		OverlayImageId { overlay_image_key }
-	}
+	return kitty_image_key(id.id)
 }
 
-// Image identifier used to store and lookup images.
-//
-// This is tagged by different image types to make it easier to
-// store different kinds of images in the same map without having
-// to worry about ID collisions.
-pub type ImageId = KittyImageId | OverlayImageId
+// Image identifier used to store and lookup images: Ghostty tags it by image type,
+// and Witty draws only Kitty images.
+pub type ImageId = KittyImageId
 
 pub struct KittyImageId {
 pub:
@@ -234,40 +213,9 @@ pub:
 	id u32
 }
 
-pub struct OverlayImageId {
-	// Debug overlay. This is always composited down to a single
-	// image for now.
-	dummy_ u8
-}
-
 // Z-ordering tie-breaker for images with the same z value.
 pub fn (lhs ImageId) z_less_than(rhs ImageId) bool {
-	// If our tags aren't the same, we sort by tag.
-	match lhs {
-		KittyImageId {
-			match rhs {
-				KittyImageId {
-					// Both kitty: compare by ID
-					return lhs.id < rhs.id
-				}
-				OverlayImageId {
-					// Kitty images always sort before (lower z) non-kitty images.
-					return true
-				}
-			}
-		}
-		OverlayImageId {
-			match rhs {
-				KittyImageId {
-					return false
-				}
-				OverlayImageId {
-					// No sensical ordering
-					return false
-				}
-			}
-		}
-	}
+	return lhs.id < rhs.id
 }
 
 // Pixel format for image data.
@@ -493,7 +441,6 @@ pub enum DrawPlacements as u8 {
 	kitty_below_bg
 	kitty_below_text
 	kitty_above_text
-	overlay
 }
 
 // Generic image rendering state for the renderer. This stores all
@@ -516,9 +463,6 @@ pub mut:
 	// because virtual placements need to be recalculated more often
 	// on frame builds and are generally more expensive to handle.
 	kitty_virtual bool
-
-	// Overlays
-	overlay_placements []ImagePlacement
 }
 
 pub fn ImageRenderState.empty() ImageRenderState {
@@ -531,7 +475,6 @@ pub fn (mut self ImageRenderState) deinit() {
 	}
 	self.images = map[u64]ImageEntry{}
 	self.kitty_placements = []
-	self.overlay_placements = []
 }
 
 // Upload any images to the GPU that need to be uploaded,
@@ -735,9 +678,6 @@ pub fn (mut self ImageRenderState) kitty_update_storage(mut storage terminal.Ima
 	// This never conflicts with the below because a placement can't
 	// reference an image that doesn't exist.
 	for id, mut entry in self.images {
-		if id == overlay_image_key {
-			continue
-		}
 		// We're only looking at Kitty images. Our image map keys are kitty
 		// image IDs directly (u32). If the storage no longer has this
 		// image, mark it for unload.
@@ -1018,44 +958,5 @@ fn (mut self ImageRenderState) prep_kitty_image(image terminal.Image) ! {
 		entry.transmit_time = transmit_time
 		entry.pixel_revision = image.pixel_revision
 		self.images[id] = entry
-	}
-}
-
-// Update our overlay state. None value deletes any existing overlay.
-pub fn (mut self ImageRenderState) overlay_update(overlay ?Overlay) {
-	self.overlay_placements.clear()
-
-	if ov := overlay {
-		pending := ov.pending_image()
-		if pending.data.len != int(pending.data_len()) {
-			return
-		}
-
-		if overlay_image_key in self.images {
-			mut entry := self.images[overlay_image_key] or { ImageEntry{} }
-			entry.image.mark_for_replace(ImagePending{ pending: pending })
-			entry.transmit_time = time.sys_mono_now()
-			self.images[overlay_image_key] = entry
-		} else {
-			self.images[overlay_image_key] = ImageEntry{
-				image: ImagePending{ pending: pending }
-				transmit_time: time.sys_mono_now()
-			}
-		}
-
-		self.overlay_placements << ImagePlacement{
-			image_id: OverlayImageId{}
-			x: 0
-			y: 0
-			z: 0
-			width: pending.width
-			height: pending.height
-			source_width: pending.width
-			source_height: pending.height
-		}
-	} else if overlay_image_key in self.images {
-		mut entry := self.images[overlay_image_key] or { ImageEntry{} }
-		entry.image.mark_for_unload()
-		self.images[overlay_image_key] = entry
 	}
 }

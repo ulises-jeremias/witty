@@ -56,7 +56,6 @@
 // and performed it. This is used to prevent sending release/repeat events
 // for handled bindings.
 // The terminal IO handler.
-// Terminal inspector
 // All our sizing information.
 // The configuration derived from the main config. We "derive" it so that
 // we don't have a shared pointer hanging around that we need to worry about
@@ -230,16 +229,6 @@
 // the render timer is managed manually by the apprt.
 // Renderers are required to support `drawFrame` being called from
 // the main thread, so that they can update contents during resize.
-// Activate the inspector. This will begin collecting inspection data.
-// This will not affect the GUI. The GUI must use performAction to
-// show/hide the inspector UI.
-// Setup the inspector
-// Put the inspector onto the render state
-// Notify our components we have an inspector active
-// Deactivate the inspector and stop collecting any information.
-// Remove the inspector from the render state
-// Notify our components we have deactivated inspector
-// Deinit the inspector
 // True if the surface requires confirmation to quit. This should be called
 // by apprt to determine if the surface should confirm before quitting.
 // If the surface is in read-only mode, always require confirmation
@@ -591,11 +580,6 @@
 // Apply key remappings to transform modifiers before any processing.
 // This allows users to remap modifier keys at the app level.
 // Crash metadata in case we crash in here
-// Setup our inspector event if we have an inspector.
-// When we're done processing, we always want to add the event to
-// the inspector.
-// We have to check for the inspector again because our keybinding
-// might close it.
 // Handle keybindings first. We need to handle this on all events
 // (press, repeat, release) because a press may perform a binding but
 // a release should not encode if we consumed the press.
@@ -731,9 +715,6 @@
 // so the double is being safe.
 // This results in a double allocation but this is such an unlikely
 // path the performance impact is unimportant.
-// Copy the encoded data into the inspector event if we have one.
-// We do this before the mailbox because the IO thread could
-// release the memory before we get a chance to copy it.
 // If we don't have alt pressed, it doesn't matter what this
 // config is so we can just say "false" and break out and avoid
 // more expensive checks below.
@@ -895,7 +876,6 @@
 // mouse events). If the event was not consumed, then false is returned.
 // Crash metadata in case we crash in here
 // log.debug("mouse action={} button={} mods={}", .{ action, button, mods });
-// If we have an inspector, we always queue a render
 // Always record our latest mouse state
 // Always show the mouse again if it is hidden
 // Update our modifiers if they changed
@@ -1093,7 +1073,6 @@
 // Update our mouse state. We set this to null initially because we only
 // want to set it when we're not selecting or doing any other mouse
 // event.
-// If we have an inspector, we need to always record position information
 // Handle link hovering
 // We refresh links when
 // 1. we were previously over a link
@@ -1462,7 +1441,6 @@ import osc
 import internal_hash
 import internal_os
 import terminal
-import inspector as inspectorpkg
 import global_state
 import highlight
 import renderer as rendererpkg
@@ -1668,8 +1646,6 @@ fn (mut t IOThread) deinit() {
 	t.impl.deinit()
 	t.running = false
 }
-
-pub type Inspector = inspectorpkg.Inspector
 
 pub type BindingSet = input.Set
 
@@ -2018,8 +1994,6 @@ pub mut:
 	io           TermIO
 	io_thread    IOThread
 	io_os_thread ?thread
-
-	inspector ?&Inspector
 
 	size   rendererpkg.Size
 	config DerivedConfig
@@ -2423,12 +2397,6 @@ pub fn (mut self Surface) deinit() {
 	self.renderer_state.terminal_ = unsafe { nil }
 	self.renderer_state.mutex.destroy()
 
-	// Clean up inspector
-	if mut insp := self.inspector {
-		insp.deinit()
-		self.inspector = none
-	}
-
 	// Clean up keyboard state
 	for mut req in self.keyboard.sequence_queued {
 		req.deinit()
@@ -2664,106 +2632,6 @@ fn null_terminated_bytes(data []u8) string {
 // draw forces the surface to render a frame.
 pub fn (mut self Surface) draw() ! {
 	self.renderer.draw_frame(true)!
-}
-
-// activate_inspector begins collecting inspection data.
-pub fn (mut self Surface) activate_inspector() ! {
-	if self.inspector != none {
-		return
-	}
-	mut inspector_value := Inspector.init()!
-	mut insp := &inspector_value
-	self.inspector = insp
-
-	// Put the inspector onto the render state
-	self.renderer_state.inspector = voidptr(insp)
-
-	// Notify components that inspector is active
-	_ = self.renderer_thread.mailbox.push(rendererpkg.RendererMessage(rendererpkg.InspectorMessage{
-		active: true
-	}), datastruct.blocking_queue_forever)
-	self.queue_io(termiopkg.MessageInspector{ value: true }, .unlocked)
-}
-
-// deactivate_inspector stops collecting inspection data.
-pub fn (mut self Surface) deactivate_inspector() {
-	mut insp := self.inspector or { return }
-
-	// Remove from render state
-	self.renderer_state.inspector = unsafe { nil }
-
-	// Notify components
-	_ = self.renderer_thread.mailbox.push(rendererpkg.RendererMessage(rendererpkg.InspectorMessage{
-		active: false
-	}), datastruct.blocking_queue_forever)
-	self.queue_io(termiopkg.MessageInspector{ value: false }, .unlocked)
-
-	// Cleanup
-	insp.deinit()
-	self.inspector = none
-}
-
-// render_inspector draws the inspector into the active Dear ImGui context.
-// Windowed runtimes can call this directly. Embedded runtimes reach the same
-// implementation through the C bridge. Mirrors the state projection and
-// locking performed by Ghostty's inspector widget.
-pub fn (mut self Surface) render_inspector(context_handle voidptr) {
-	if isnil(context_handle) {
-		return
-	}
-	mut insp := self.inspector or { return }
-	self.renderer_state.mutex.lock()
-
-	mut hover_grid_x := u32(0)
-	mut hover_grid_y := u32(0)
-	pages := &self.renderer_state.terminal_.screens.active.pages
-	if point := insp.mouse.last_point {
-		if pt := pages.point_from_pin(.active, point) {
-			hover_grid_x = u32(pt.coord().x)
-			hover_grid_y = pt.coord().y
-		}
-	}
-
-	mut click_grid_x := u32(0)
-	mut click_grid_y := u32(0)
-	if point := self.mouse.left_click_pin {
-		if pt := pages.point_from_pin(.active, *point) {
-			click_grid_x = u32(pt.coord().x)
-			click_grid_y = pt.coord().y
-		}
-	}
-
-	mut click_pressed := [input.mouse_button_max]bool{}
-	for index, state in self.mouse.click_state {
-		click_pressed[index] = state == .press
-	}
-	grid := self.size.grid()
-	mut term := self.renderer_state.terminal_
-	insp.render(context_handle, inspectorpkg.SurfaceInfo{
-		screen_width:     self.size.screen.width
-		screen_height:    self.size.screen.height
-		grid_columns:     grid.columns
-		grid_rows:        grid.rows
-		cell_width:       self.size.cell.width
-		cell_height:      self.size.cell.height
-		padding_top:      self.size.padding.top
-		padding_bottom:   self.size.padding.bottom
-		padding_left:     self.size.padding.left
-		padding_right:    self.size.padding.right
-		font_points:      self.font_size.points
-		font_pixels:      self.font_size.pixels()
-		hover_grid_x:     hover_grid_x
-		hover_grid_y:     hover_grid_y
-		hover_terminal_x: i64(insp.mouse.last_xpos - f64(self.size.padding.left))
-		hover_terminal_y: i64(insp.mouse.last_ypos - f64(self.size.padding.top))
-		click_pressed:    click_pressed
-		click_grid_x:     click_grid_x
-		click_grid_y:     click_grid_y
-		left_click_xpos:  self.mouse.left_click_xpos
-		left_click_ypos:  self.mouse.left_click_ypos
-	}, mut term)
-	self.renderer_state.mutex.unlock()
-	self.queue_render() or {}
 }
 
 // update_config updates the surface configuration at runtime.
@@ -3114,27 +2982,8 @@ pub fn (mut self Surface) key_callback(event_orig KeyEvent) !apprt.InputEffect {
 		crash.clear_thread_state()
 	}
 
-	// Clone the event before any key processing so the inspector records the
-	// remapped event and owns its UTF-8 data independently of the caller.
-	inspecting := self.inspector != none
-	mut inspector_event := inspectorpkg.KeyEvent{}
-	if inspecting {
-		inspector_event = inspectorpkg.KeyEvent.init(event)
-	}
-	defer {
-		if inspecting {
-			if mut active_inspector := self.inspector {
-				if active_inspector.record_key_event(inspector_event) {
-					self.queue_render() or {}
-				}
-			} else {
-				inspector_event.deinit()
-			}
-		}
-	}
-
 	// Handle keybindings first (press, repeat, release all checked)
-	if v := self.maybe_handle_binding(event, inspecting, mut inspector_event)!.value {
+	if v := self.maybe_handle_binding(event)!.value {
 		return v
 	}
 
@@ -3219,7 +3068,7 @@ pub fn (mut self Surface) key_callback(event_orig KeyEvent) !apprt.InputEffect {
 	self.pressed_key = next_pressed
 
 	// Encode and send the key to the terminal
-	if write_req := self.encode_key(event, inspecting, mut inspector_event) {
+	if write_req := self.encode_key(event) {
 		// If process exited and we got an encoded key, close surface
 		if self.child_exited {
 			self.close()
@@ -3514,13 +3363,6 @@ pub fn (mut self Surface) mouse_button_callback(button_action input.MouseButtonS
 	crash.set_thread_state(self.crash_thread_state())
 	defer {
 		crash.clear_thread_state()
-	}
-
-	// If we have an inspector, we always queue a render.
-	if self.inspector != none {
-		defer {
-			self.queue_render() or {}
-		}
 	}
 
 	// Always record our latest mouse state.
@@ -3896,19 +3738,6 @@ pub fn (mut self Surface) cursor_pos_callback(pos apprt.CursorPos, mods ?input.M
 	self.renderer_state.mouse.point = none
 	if pos.x < 0 || pos.y < 0 {
 		self.renderer_state.terminal_.screens.active.dirty.set_hyperlink_hover(true)
-	}
-
-	// If we have an inspector, always record position information. The
-	// inspector renderer reads this state while holding the same mutex.
-	if mut insp := self.inspector {
-		insp.mouse.last_xpos = f64(pos.x)
-		insp.mouse.last_ypos = f64(pos.y)
-		insp.mouse.last_point = self.renderer_state.terminal_.screens.active.pages.pin(terminal.Point.new(.viewport,
-			terminal.Coordinate{
-				x: u16(pos_vp.x)
-				y: u32(pos_vp.y)
-			}))
-		self.queue_render()!
 	}
 
 	// Check for link hover
@@ -4592,13 +4421,6 @@ pub fn (mut self Surface) perform_binding_action(action input.Action) !bool {
 				self.queue_render()!
 			}
 		}
-		input.ActionInspector {
-			return self.rt_app.perform_action(
-				apprt.Target(apprt.SurfaceTarget{ surface: voidptr(&self) }),
-				.inspector,
-				apprt.ActionValue(inspector_mode_from_input(action.value)),
-			)!
-		}
 		input.ActionCloseSurface {
 			self.close()
 		}
@@ -4780,15 +4602,6 @@ fn close_tab_mode_from_input(e input.CloseTabMode) apprt.CloseTabMode {
 		.this { .this }
 		.other { .other }
 		.right { .right }
-	}
-}
-
-// inspector_mode_from_input converts an input.InspectorMode into the runtime inspector action.
-fn inspector_mode_from_input(e input.InspectorMode) apprt.InspectorAction {
-	return match e {
-		.toggle { .toggle }
-		.show { .show }
-		.hide { .hide }
 	}
 }
 
@@ -5647,7 +5460,7 @@ struct MaybeHandleBindingResult {
 // Maybe handles a binding for a given event and if so returns the effect.
 // Returns none if the event is not handled in any way and processing should
 // continue.
-fn (mut self Surface) maybe_handle_binding(event KeyEvent, inspecting bool, mut inspector_event inspectorpkg.KeyEvent) !MaybeHandleBindingResult {
+fn (mut self Surface) maybe_handle_binding(event KeyEvent) !MaybeHandleBindingResult {
 	match event.action {
 		// Release events never trigger a binding but we need to check if
 		// we consumed the press event so we don't encode the release.
@@ -5738,7 +5551,7 @@ fn (mut self Surface) maybe_handle_binding(event KeyEvent, inspecting bool, mut 
 		// Store this event so that we can drain and encode on invalid.
 		// We don't need to cap this because it is naturally capped by
 		// the config validation.
-		if req := self.encode_key(event, inspecting, mut inspector_event) {
+		if req := self.encode_key(event) {
 			self.keyboard.sequence_queued << req
 		}
 
@@ -5839,9 +5652,6 @@ fn (mut self Surface) maybe_handle_binding(event KeyEvent, inspecting bool, mut 
 		// Store our last trigger so we don't encode the release event
 		self.keyboard.last_trigger = event.binding_hash()
 
-		if inspecting {
-			inspector_event.binding = actions.clone()
-		}
 		return MaybeHandleBindingResult{
 			value: .consumed
 		}
@@ -5854,7 +5664,7 @@ fn (mut self Surface) maybe_handle_binding(event KeyEvent, inspecting bool, mut 
 	return MaybeHandleBindingResult{}
 }
 
-fn (mut self Surface) encode_key(event KeyEvent, inspecting bool, mut inspector_event inspectorpkg.KeyEvent) ?termiopkg.WriteReq {
+fn (mut self Surface) encode_key(event KeyEvent) ?termiopkg.WriteReq {
 	// Build our encoding options, which requires the lock.
 	opts := self.encode_key_opts()
 	encoded := input.encode(event, opts)
@@ -5863,16 +5673,7 @@ fn (mut self Surface) encode_key(event KeyEvent, inspecting bool, mut inspector_
 	if encoded.len == 0 {
 		return none
 	}
-	write_req := termiopkg.WriteReq.init(encoded.bytes())
-
-	// Copy the encoded data into the inspector event if we have one.
-	// We do this before the mailbox because the IO thread could
-	// release the memory before we get a chance to copy it.
-	if inspecting {
-		inspector_event.pty = write_req.slice().clone()
-	}
-
-	return write_req
+	return termiopkg.WriteReq.init(encoded.bytes())
 }
 
 fn (mut self Surface) encode_key_opts() input.Options {

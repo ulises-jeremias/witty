@@ -2878,7 +2878,7 @@ fn test_probable_cli_environment_uses_term_program() {
 fn test_default_config_initializes_complete_darwin_keybinds() {
 	cfg := Config.default_config()
 	$if macos {
-		assert cfg.keybind.set.bindings.len == 93
+		assert cfg.keybind.set.bindings.len == 92
 
 		quit := cfg.keybind.set.get(input.Trigger{
 			key: input.TriggerKeyUnicode{ codepoint: u32(`q`) }

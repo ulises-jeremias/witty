@@ -9,8 +9,9 @@ fn test_action_c_enum_layouts_and_ordinals() {
 	}
 	assert action_count == 63
 	assert i32(ActionKey.quit) == 0
+	assert i32(ActionKey.reserved_28) == 28
 	assert i32(ActionKey.reserved_29) == 29
-	assert i32(ActionKey.render_inspector) == 30
+	assert i32(ActionKey.reserved_30) == 30
 	assert i32(ActionKey.readonly) == 62
 
 	assert sizeof(SplitDirection) == 4
@@ -41,8 +42,6 @@ fn test_action_c_enum_layouts_and_ordinals() {
 	assert [FloatWindow.on, .off, .toggle].map(i32(it)) == [i32(0), 1, 2]
 	assert sizeof(SecureInput) == 4
 	assert [SecureInput.on, .off, .toggle].map(i32(it)) == [i32(0), 1, 2]
-	assert sizeof(InspectorAction) == 4
-	assert [InspectorAction.toggle, .show, .hide].map(i32(it)) == [i32(0), 1, 2]
 	assert sizeof(QuitTimer) == 4
 	assert [QuitTimer.start, .stop].map(i32(it)) == [i32(0), 1]
 	assert sizeof(Readonly) == 4
@@ -122,13 +121,6 @@ fn test_secure_input() {
 	assert SecureInput.on == .on
 	assert SecureInput.off == .off
 	assert SecureInput.toggle == .toggle
-}
-
-// Test InspectorAction enum values.
-fn test_inspector() {
-	assert InspectorAction.toggle == .toggle
-	assert InspectorAction.show == .show
-	assert InspectorAction.hide == .hide
 }
 
 // Test QuitTimer enum values.

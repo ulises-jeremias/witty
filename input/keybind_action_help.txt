@@ -274,10 +274,6 @@ size that a new window would be created with. This has no effect
 if the window is fullscreen.
 
 Only implemented on macOS.
-@@inspector
-Control the visibility of the terminal inspector.
-
-Valid arguments: `toggle`, `show`, `hide`.
 @@show_on_screen_keyboard
 Show the on-screen keyboard if one is present.
 

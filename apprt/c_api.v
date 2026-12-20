@@ -200,7 +200,6 @@ pub fn (runtime_action RuntimeAction) capi() CAPIAction {
 				len: u64(data.len)
 			})
 		}
-		InspectorAction { capi_action_payload(tag, i32(data)) }
 		DesktopNotificationValue {
 			capi_action_payload(tag, CActionTwoStrings{
 				first: &char(data.title.str)

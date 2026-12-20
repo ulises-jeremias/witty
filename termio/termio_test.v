@@ -151,7 +151,6 @@ fn test_message_discriminants_match_source_declaration_order() {
 	assert u8(MessageKind.color_scheme_report) == 0
 	assert u8(MessageKind.crash) == 1
 	assert u8(MessageKind.change_config) == 2
-	assert u8(MessageKind.inspector) == 3
 	assert u8(MessageKind.resize) == 4
 	assert u8(MessageKind.size_report) == 5
 	assert u8(MessageKind.clear_screen) == 6
@@ -421,14 +420,12 @@ fn test_thread_drain_mailbox_updates_writer_state() ! {
 		screen: renderer.ScreenSize{ width: 800, height: 600 }
 		cell:   renderer.CellSize{ width: 10, height: 20 }
 	}
-	tio.mailbox.spsc.queue.push(Message(MessageInspector{ value: true }), datastruct.blocking_queue_instant)
 	tio.mailbox.spsc.queue.push(Message(MessageLinefeedMode{ value: true }), datastruct.blocking_queue_instant)
 	tio.mailbox.spsc.queue.push(Message(MessageSelectionScroll{ value: true }), datastruct.blocking_queue_instant)
 	tio.mailbox.spsc.queue.push(Message(MessageStartSynchronizedOutput{}), datastruct.blocking_queue_instant)
 	tio.mailbox.spsc.queue.push(Message(resize), datastruct.blocking_queue_instant)
 
 	writer.drain_mailbox(mut cb)!
-	assert writer.flags.has_inspector()
 	assert writer.flags.linefeed_mode()
 	assert sizeof(ThreadFlags) == 1
 	assert writer.scroll_active
@@ -448,9 +445,9 @@ fn test_thread_drain_mailbox_discards_messages_while_draining() ! {
 	mut cb := termio_test_callback_data(mut writer, mut tio)
 
 	writer.flags.set_drain(true)
-	tio.mailbox.spsc.queue.push(Message(MessageInspector{ value: true }), datastruct.blocking_queue_instant)
+	tio.mailbox.spsc.queue.push(Message(MessageLinefeedMode{ value: true }), datastruct.blocking_queue_instant)
 	writer.drain_mailbox(mut cb)!
-	assert !writer.flags.has_inspector()
+	assert !writer.flags.linefeed_mode()
 	assert mailbox_queue_len(mut tio.mailbox.spsc.queue) == 0
 }
 

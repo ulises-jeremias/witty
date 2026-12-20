@@ -35,6 +35,6 @@ fn test_embedded_action_help_matches_every_translated_tag() {
 		tags << enum_value.name
 	}
 	assert entries.map(it.name) == tags
-	assert entries.len == 82
+	assert entries.len == 81
 	assert entries.all(it.text.len > 0)
 }

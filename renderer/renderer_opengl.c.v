@@ -290,7 +290,6 @@ $if !vinix ? && (renderer_opengl ? || (!renderer_metal ? && !macos && !ios)) {
 			}
 		})
 		self.images.draw(&self.api, self.shaders.image, mut pass, .kitty_above_text)
-		self.images.draw(&self.api, self.shaders.image, mut pass, .overlay)
 		pass.complete()
 
 		if mut state := frame_state.custom_shader_state {

@@ -12,9 +12,9 @@ fn test_binding_source_tag_layouts_and_ordinals() {
 		assert u8(enum_value.value) == u8(action_count)
 		action_count++
 	}
-	assert action_count == 82
+	assert action_count == 81
 	assert u8(ActionTag.ignore) == 0
-	assert u8(ActionTag.crash) == 81
+	assert u8(ActionTag.crash) == 80
 
 	assert sizeof(SplitDirection) == 1
 	assert [SplitDirection.right, .down, .left, .up, .auto_].map(u8(it)) == [u8(0), 1, 2, 3, 4]
@@ -42,8 +42,6 @@ fn test_binding_source_tag_layouts_and_ordinals() {
 	assert [WriteScreenAction.copy, .paste, .open].map(u8(it)) == [u8(0), 1, 2]
 	assert sizeof(WriteScreenFormat) == 1
 	assert [WriteScreenFormat.plain, .vt, .html].map(u8(it)) == [u8(0), 1, 2]
-	assert sizeof(InspectorMode) == 1
-	assert [InspectorMode.toggle, .show, .hide].map(u8(it)) == [u8(0), 1, 2]
 	assert sizeof(CloseTabMode) == 1
 	assert [CloseTabMode.this, .other, .right].map(u8(it)) == [u8(0), 1, 2]
 	assert sizeof(CrashThread) == 1

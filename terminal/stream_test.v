@@ -1299,8 +1299,7 @@ pub fn (mut self RawActionRecorder) vt_print(_ ActionPrint) ! {
 
 pub fn (mut self RawActionRecorder) deinit() {}
 
-// The inspector slow path consumes parser actions through vt_raw before the
-// stream interprets them. Ground-state printing and C0 execution bypass the
+// A handler's vt_raw receives parser actions before the stream interprets them. Ground-state printing and C0 execution bypass the
 // parser, as in the source, so they only reach vt.
 fn test_stream_vt_raw_receives_parser_actions() ! {
 	mut s := Stream.init[RawActionRecorder](RawActionRecorder{})

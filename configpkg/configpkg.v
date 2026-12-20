@@ -3458,7 +3458,6 @@ const config_template = $embed_file('config-template').to_string()
 // Viewport scrolling
 // Semantic prompts
 // Search
-// Inspector, matching Chromium
 // Terminal
 // Selection clipboard paste
 // On macOS we default to super but everywhere else
@@ -3489,7 +3488,6 @@ const config_template = $embed_file('config-template').to_string()
 // Mac windowing
 // Jump to prompt, matches Terminal.app
 // Search
-// Inspector, matching Chromium
 // Alternate keybind, common to Mac programs
 // Selection clipboard paste, matches Terminal.app
 // "Natural text editing" keybinds. This forces these keys to go back
@@ -4567,10 +4565,6 @@ pub fn (mut k Keybinds) init() {
 			key: inputpkg.TriggerKeyPhysical{ key: .escape }
 		}, inputpkg.ActionEndSearch{}, inputpkg.Flags.init(true, false, false, true))
 		k.set.put(inputpkg.Trigger{
-			key: inputpkg.TriggerKeyUnicode{ codepoint: u32(`i`) }
-			mods: inputpkg.Mods.init(true, true, false, false, false, false, inputpkg.SideInfo{})
-		}, inputpkg.ActionInspector{ value: .toggle })
-		k.set.put(inputpkg.Trigger{
 			key: inputpkg.TriggerKeyUnicode{ codepoint: u32(`a`) }
 			mods: inputpkg.Mods.init(true, true, false, false, false, false, inputpkg.SideInfo{})
 		}, inputpkg.ActionSelectAll{})
@@ -4760,10 +4754,6 @@ pub fn (mut k Keybinds) init() {
 			key: inputpkg.TriggerKeyUnicode{ codepoint: u32(`g`) }
 			mods: inputpkg.Mods.init(true, false, false, true, false, false, inputpkg.SideInfo{})
 		}, inputpkg.ActionNavigateSearch{ value: .previous }, inputpkg.Flags.init(true, false, false, true))
-		k.set.put(inputpkg.Trigger{
-			key: inputpkg.TriggerKeyUnicode{ codepoint: u32(`i`) }
-			mods: inputpkg.Mods.init(false, false, true, true, false, false, inputpkg.SideInfo{})
-		}, inputpkg.ActionInspector{ value: .toggle })
 		k.set.put(inputpkg.Trigger{
 			key: inputpkg.TriggerKeyUnicode{ codepoint: u32(`f`) }
 			mods: inputpkg.Mods.init(false, true, false, true, false, false, inputpkg.SideInfo{})

@@ -23,12 +23,12 @@ fn test_renderer_mailbox_is_bounded_and_fifo() {
 
 	assert renderer_mailbox_capacity == 64
 	for i in 0 .. renderer_mailbox_capacity {
-		assert mailbox.push(RendererMessage(InspectorMessage{
-			active: i % 2 == 0
+		assert mailbox.push(RendererMessage(FocusMessage{
+			focused: i % 2 == 0
 		}), datastruct.blocking_queue_instant) == u32(i + 1)
 	}
-	assert mailbox.push(RendererMessage(InspectorMessage{
-		active: true
+	assert mailbox.push(RendererMessage(FocusMessage{
+		focused: true
 	}), datastruct.blocking_queue_instant) == 0
 
 	for i in 0 .. renderer_mailbox_capacity {
@@ -37,8 +37,8 @@ fn test_renderer_mailbox_is_bounded_and_fifo() {
 			return
 		}
 		match msg {
-			InspectorMessage {
-				assert msg.active == (i % 2 == 0)
+			FocusMessage {
+				assert msg.focused == (i % 2 == 0)
 			}
 			else {
 				assert false, 'unexpected renderer message type'
@@ -127,7 +127,6 @@ fn test_renderer_thread_cursor_blink_interval() {
 fn test_renderer_thread_flags_match_source_defaults() {
 	flags := ThreadFlags{}
 	assert !flags.cursor_blink_visible()
-	assert !flags.has_inspector()
 	assert flags.visible()
 	assert flags.focused()
 	assert sizeof(ThreadFlags) == 1

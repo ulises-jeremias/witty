@@ -89,13 +89,12 @@ pub enum ActionKey as i32 {
 	scrollbar
 	// The target should be re-rendered.
 	render
-	// Control whether the inspector is shown or hidden.
-	inspector
+	// Reserved for C ABI compatibility: Ghostty's inspector actions.
+	reserved_28
 	// Reserved for C ABI compatibility.
 	reserved_29
-	// The inspector for the given target has changes and should be
-	// rendered at the next opportunity.
-	render_inspector
+	// Reserved for C ABI compatibility: Ghostty's inspector actions.
+	reserved_30
 	// Show a desktop notification.
 	desktop_notification
 	// Set the title of the target to the requested value.
@@ -186,7 +185,6 @@ pub type ActionValue = ActionVoid
 	| GotoTab
 	| GotoWindow
 	| InitialSize
-	| InspectorAction
 	| KeySequence
 	| KeyTable
 	| MouseOverLink
@@ -295,13 +293,6 @@ pub enum SecureInput as i32 {
 	on
 	off
 	toggle
-}
-
-// InspectorAction controls whether the inspector is shown or hidden.
-pub enum InspectorAction as i32 {
-	toggle
-	show
-	hide
 }
 
 // QuitTimer controls the quit timer behavior.

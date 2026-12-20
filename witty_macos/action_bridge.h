@@ -60,15 +60,7 @@ static inline double witty_action_content_width(void* scroll) { return ((CGSize(
 static inline void witty_action_scroll_point(void* clip,double y) { ((void(*)(id,SEL,CGPoint))objc_msgSend)((id)clip,sel_registerName("scrollToPoint:"),(CGPoint){0,y}); }
 #endif
 
-typedef struct witty_action_inspector_size { double width,height; } witty_action_inspector_size;
 #if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)
-static inline void* witty_action_inspector_new(void* cls,void* device,double width,double height) {
- id obj = ((id(*)(id,SEL))objc_msgSend)((id)cls,sel_registerName("alloc"));
- return ((id(*)(id,SEL,CGRect,id))objc_msgSend)(obj,sel_registerName("initWithFrame:device:"),(CGRect){{0,0},{width,height}},(id)device);
-}
-static inline witty_action_inspector_size witty_action_to_backing(void* view,double width,double height) {
- CGRect rect=((CGRect(*)(id,SEL,CGRect))WITTY_OBJC_MSGSEND_STRET)((id)view,sel_registerName("convertRectToBacking:"),(CGRect){{0,0},{width,height}}); return (witty_action_inspector_size){rect.size.width,rect.size.height};
-}
 static inline void witty_action_layer_anchor(void* layer,double x,double y) { ((void(*)(id,SEL,CGPoint))objc_msgSend)((id)layer,sel_registerName("setAnchorPoint:"),(CGPoint){x,y}); }
 #endif
 
