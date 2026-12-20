@@ -203,8 +203,12 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 			glslang:     !d.cfg.system_libraries['glslang']
 			spirv_cross: !d.cfg.system_libraries['spirv-cross']
 		}) {
-			deps.archives << d.compile_native(library.name, library.root, library.sources, cxx,
-				library.flags)!
+			prebuilt := d.prebuilt_shader_library(library.name)!
+			deps.archives << if prebuilt != '' {
+				prebuilt
+			} else {
+				d.compile_native(library.name, library.root, library.sources, cxx, library.flags)!
+			}
 		}
 		for name, packages in {
 			'glslang':     ['glslang', 'glslang-default-resource-limits']
