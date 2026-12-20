@@ -29,13 +29,15 @@ Run the installed application with `./v-out/bin/witty`.
 
 ## Building on macOS and Windows
 
-The desktop app uses V UI on macOS, Windows, and Linux. Run `make` with the V compiler CI builds (the commit pinned in `.github/scripts/install-v.sh`, patched by `make patch-v`) and the build dependencies from the corresponding job. On Windows, use Git Bash with the MinGW toolchain and Clang on `PATH`. The Windows terminal window requires an OpenGL 4.3 driver.
+The desktop app uses V UI on macOS, Windows, and Linux. Run `make` with the V compiler CI builds (the commit pinned in `.github/scripts/install-v.sh`, patched by `make patch-v`) and the build dependencies from the corresponding job. On Windows, use Git Bash with the MinGW toolchain and Clang on `PATH`. Use `make` instead of `v -prod -cc clang .` so the build driver selects the C backend and links the native dependencies.
+
+To run the Windows download, extract the entire ZIP and open `witty\bin\witty.exe`. The terminal requires an OpenGL 4.3 driver.
 
 The macOS bundle installs to `v-out/Witty.app`. The Windows desktop executable installs to `v-out/bin/witty.exe`. The Windows release also provides a separate `libwitty-vt.dll` archive for embedders.
 
 ## FastC builds
 
-`v.mod` selects V's FastC backend. Native macOS debug builds and Linux debug and release builds of the desktop app use it: debug builds compile with TinyCC (Clang on arm64 Linux) and release builds with Clang. Tests, generators, checks and other targets use the C backend, and `WITTY_BACKEND=c` selects it for the app too.
+The build driver selects V's FastC backend for supported targets. Native macOS debug builds and Linux debug and release builds of the desktop app use it: debug builds compile with TinyCC (Clang on arm64 Linux) and release builds with Clang. Tests, generators, checks and other targets use the C backend, and `WITTY_BACKEND=c` selects it for the app too.
 
 FastC needs fixes newer than the pinned V, while V UI needs the pinned V's `gg`. CI builds a FastC compiler from the commit pinned as `fastc_ref` in `.github/scripts/install-v.sh`, with the pinned V's `gg`, `sokol` and `fontstash`, and passes it as `FASTC`. Point `FASTC` at such a compiler locally:
 

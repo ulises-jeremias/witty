@@ -7,6 +7,11 @@ static int witty_windows_std_handle_valid(DWORD id) {
     HANDLE handle = GetStdHandle(id);
     return handle != NULL && handle != INVALID_HANDLE_VALUE && GetFileType(handle) != FILE_TYPE_UNKNOWN;
 }
+static void witty_windows_report_launch_error(const WCHAR *message) {
+    if (!witty_windows_std_handle_valid(STD_ERROR_HANDLE)) {
+        MessageBoxW(NULL, message, L"Witty", MB_OK | MB_ICONERROR);
+    }
+}
 /* The executable uses the GUI subsystem, so a terminal does not give it a
  * console. Keep inherited (redirected) handles; otherwise write CLI output to
  * the console of the parent process, if there is one. */

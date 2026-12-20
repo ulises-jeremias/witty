@@ -648,10 +648,13 @@ fn (mut self Command) start_windows() ! {
 		unsafe { free(application_w) }
 	}
 
+	// V runs defer at block exit. Keep both UTF-16 buffers alive until CreateProcessW returns.
 	mut command_line_w := &u16(unsafe { nil })
 	if self.args.len > 0 {
 		command_line_w = windows_create_command_line(self.args).to_wide()
-		defer {
+	}
+	defer {
+		if command_line_w != unsafe { nil } {
 			unsafe { free(command_line_w) }
 		}
 	}
@@ -659,7 +662,9 @@ fn (mut self Command) start_windows() ! {
 	mut cwd_w := &u16(unsafe { nil })
 	if cwd := self.cwd {
 		cwd_w = cwd.to_wide()
-		defer {
+	}
+	defer {
+		if cwd_w != unsafe { nil } {
 			unsafe { free(cwd_w) }
 		}
 	}

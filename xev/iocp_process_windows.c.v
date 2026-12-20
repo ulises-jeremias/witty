@@ -25,13 +25,14 @@ pub fn IocpProcess.init(process voidptr) !IocpProcess {
 		return new_error(.unexpected)
 	}
 	job := C.CreateJobObjectA(unsafe { nil }, unsafe { nil })
-	// The source wrapper branches on GetLastError, including ALREADY_EXISTS.
-	code := C.GetLastError()
-	if code != 0 {
-		return new_error(if code == 183 { ErrorKind.already_exists } else { ErrorKind.unexpected })
+	// An unnamed job cannot already exist. A successful call can leave a stale last error.
+	if job == unsafe { nil } {
+		C.CloseHandle(dup)
+		return new_error(.unexpected)
 	}
 	if !C.AssignProcessToJobObject(job, dup) {
 		C.CloseHandle(job)
+		C.CloseHandle(dup)
 		return new_error(.unexpected)
 	}
 	return IocpProcess{ job: job, process: dup }

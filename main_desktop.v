@@ -8,6 +8,17 @@ $if (linux || macos || windows) && app_runtime_ui2 ? && !app_runtime_none ? {
 	import os
 	import source_startup
 
+	@[noreturn]
+	fn desktop_startup_error(message string) {
+		eprintln(message)
+		$if windows {
+			if os.args.len == 1 {
+				source_startup.report_launch_error(message)
+			}
+		}
+		exit(1)
+	}
+
 	// V gives GUI programs (they link gdi32) a wWinMain that sends stdout and
 	// stderr to NUL unless a parent console exists, which drops redirected CLI
 	// output. Keep the console entry; the PE still uses the GUI subsystem, and
@@ -31,28 +42,23 @@ $if (linux || macos || windows) && app_runtime_ui2 ? && !app_runtime_none ? {
 		}
 		mut state := global_state.get_state_mut()
 		state.init_args(args) or {
-			eprintln(startup_error_message(err))
-			exit(1)
+			desktop_startup_error(startup_error_message(err))
 		}
 		defer { state.deinit() }
 		ghostty_cli_try_action()
 
 		// Create our app state.
 		mut app := core.App.create() or {
-			eprintln('failed to create app: ${err}')
-			exit(1)
+			desktop_startup_error('failed to create app: ${err}')
 		}
 		defer {
 			app.destroy()
 		}
 
 		ui2_runtime.run(mut app, screenshot.path, screenshot.delay) or {
-			eprintln('Witty: ${err}')
-			exit(1)
+			desktop_startup_error('Witty: ${err}')
 		}
 	}
 } $else $if (linux || macos || windows) && !app_runtime_none ? && !test {
-	fn main() {
-		$compile_error('Run `make` to build Witty with V UI and its native dependencies, or `make check` to check the source.')
-	}
+	$compile_error('Build Witty with make (Windows: Git Bash and MinGW). See README.md for the patched V compiler and native dependencies.')
 }

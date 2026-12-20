@@ -1695,24 +1695,25 @@ pub fn (self PageFormatter) format_with_state() FormatResult {
 			// This cell is not blank. If we have accumulated blank cells
 			// then we want to emit them now.
 			if blank_cells > 0 {
-				mut blank_x := x
-				mut blank_y := y
-				mut blank_points := []Coordinate{cap: int(blank_cells)}
-				for _ in uint(0) .. blank_cells {
-					if blank_x > 0 {
-						blank_x--
-					} else if blank_y > 0 {
-						blank_y--
-						blank_x = page_cols - 1
+				sb.write_repeated_rune(` `, int(blank_cells))
+				if self.point_map != unsafe { nil } {
+					// Keep the backward coordinate order, including across soft wraps.
+					mut blank_x := x
+					mut blank_y := y
+					for _ in uint(0) .. blank_cells {
+						if blank_x > 0 {
+							blank_x--
+						} else if blank_y > 0 {
+							blank_y--
+							blank_x = page_cols - 1
+						}
+						unsafe {
+							self.point_map.points << Coordinate{
+								x: u16(blank_x)
+								y: blank_y
+							}
+						}
 					}
-					blank_points << Coordinate{
-						x: u16(blank_x)
-						y: blank_y
-					}
-				}
-				for point in blank_points {
-					sb.write_u8(` `)
-					append_point_bytes(self.point_map, point, 1)
 				}
 				blank_cells = 0
 			}

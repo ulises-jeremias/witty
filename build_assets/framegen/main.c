@@ -26,31 +26,39 @@ static int list_frames(const char *dir, char ***out) {
     }
     char **names = NULL;
     int n = 0, cap = 0;
-    struct dirent *entry;
-    while ((entry = readdir(d)) != NULL) {
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(d);
+        if (!entry) {
+            if (errno) goto fail;
+            break;
+        }
         if (!is_frame(entry->d_name)) {
             continue;
         }
         if (n == cap) {
             cap = cap ? cap * 2 : 64;
             char **grown = realloc(names, cap * sizeof(char *));
-            if (!grown) {
-                closedir(d);
-                return -1;
-            }
+            if (!grown) goto fail;
             names = grown;
         }
         names[n] = strdup(entry->d_name);
-        if (!names[n]) {
-            closedir(d);
-            return -1;
-        }
+        if (!names[n]) goto fail;
         n++;
     }
     closedir(d);
-    qsort(names, n, sizeof(char *), compare_frames);
+    if (n > 1) qsort(names, n, sizeof(char *), compare_frames);
     *out = names;
     return n;
+
+fail: {
+        int saved_errno = errno;
+        closedir(d);
+        while (n) free(names[--n]);
+        free(names);
+        errno = saved_errno;
+        return -1;
+    }
 }
 
 static char *read_file(const char *path, size_t *out_size) {

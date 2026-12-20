@@ -12,6 +12,17 @@ $if gcboehm ? {
 fn C.witty_source_startup_sigpipe() int
 fn C.witty_windows_attach_parent_console()
 
+$if windows && app_runtime_ui2 ? {
+	#flag windows -luser32
+	fn C.witty_windows_report_launch_error(message &u16)
+
+	pub fn report_launch_error(message string) {
+		wide := message.to_wide()
+		C.witty_windows_report_launch_error(wide)
+		unsafe { free(wide) }
+	}
+}
+
 $if gcboehm ? {
 	fn C.GC_set_free_space_divisor(divisor uint)
 }

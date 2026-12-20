@@ -15,8 +15,19 @@ fn C.TerminateProcess(handle voidptr, code u32) bool
 fn C.GetLastError() u32
 fn C.CloseHandle(handle voidptr) bool
 
+// The pinned compiler takes the address of bare voidptr aliases in spawn
+// arguments. Copy the handles into the thread payload before this frame exits.
+struct WindowsReader {
+	fd   pty.Fd
+	quit internal_os.PipeFd
+}
+
+fn run_windows_reader(reader WindowsReader, io &Termio) {
+	thread_main_windows(reader.fd, reader.quit, io)
+}
+
 fn spawn_reader(fd pty.Fd, quit internal_os.PipeFd, io &Termio) thread {
-	return spawn thread_main_windows(fd, quit, io)
+	return spawn run_windows_reader(WindowsReader{ fd: fd, quit: quit }, io)
 }
 
 // src/termio/Exec.zig ReadThread.threadMainWindows: blocking reads are only

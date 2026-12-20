@@ -143,6 +143,9 @@ fn test_config_c_api_gets_enum_color_duration_and_packed_values() {
 	assert ghostty_config_get(mut config, voidptr(&feature_bits), 'bell-features')
 	assert feature_bits == 0b01100
 	assert ghostty_config_get(mut config, voidptr(&feature_bits), 'shell-integration-features')
+	assert feature_bits == u32(configpkg.ShellIntegrationFeatures{}.int_val())
+	config.shell_integration_features = configpkg.ShellIntegrationFeatures.init(true, false, true, false, false, true)
+	assert ghostty_config_get(mut config, voidptr(&feature_bits), 'shell-integration-features')
 	assert feature_bits == 0b100101
 	assert ghostty_config_get(mut config, voidptr(&feature_bits), 'split-preserve-zoom')
 	assert feature_bits == 0

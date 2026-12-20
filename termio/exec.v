@@ -238,6 +238,10 @@ pub fn (mut self Exec) thread_exit(mut td ThreadData) {
 
 pub fn (mut self Exec) focus_gained(mut td ThreadData, focused bool) ! {
 	_ = self
+	// ConPTY has no termios state to poll, including on the first focus event.
+	$if windows {
+		return
+	}
 
 	mut execdata := &td.backend.exec
 
