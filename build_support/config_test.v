@@ -5,7 +5,7 @@ import os
 fn test_config_source_defaults_and_cross_target_decisions() ! {
 	root := os.dir(@FILE)
 	linux := init_config(root, ['-Dtarget=x86_64-linux-gnu', '-Dversion-string=1.3.0'])!
-	assert linux.app_runtime == 'ui2'
+	assert linux.app_runtime == 'ui'
 	assert linux.font_backend == 'fontconfig_freetype'
 	assert linux.renderer == 'opengl'
 	assert linux.i18n && linux.simd && !linux.sentry
@@ -13,16 +13,16 @@ fn test_config_source_defaults_and_cross_target_decisions() ! {
 	assert !linux.strip && !linux.pie && !linux.emit_xcframework
 	mac := init_config(root, ['-Dtarget=aarch64-macos', '-Dversion-string=1.3.0', '-Doptimize=ReleaseSafe'])!
 	assert mac.target.minimum == '13.0'
-	assert mac.app_runtime == 'ui2' && mac.renderer == 'metal' && mac.font_backend == 'coretext'
+	assert mac.app_runtime == 'ui' && mac.renderer == 'metal' && mac.font_backend == 'coretext'
 	assert mac.emit_macos_app == host_target().darwin() && !mac.emit_xcframework
 	assert mac.sentry && mac.i18n && !mac.strip && !mac.emit_terminfo && !mac.emit_termcap
 	assert !mac.system_libraries['freetype'] && !mac.system_libraries['glslang']
 	windows := init_config(root, ['-Dtarget=x86_64-windows-gnu', '-Dversion-string=1.3.0'])!
-	assert windows.app_runtime == 'ui2' && windows.renderer == 'opengl' && windows.emit_exe
+	assert windows.app_runtime == 'ui' && windows.renderer == 'opengl' && windows.emit_exe
 	assert !windows.emit_macos_app && !windows.emit_xcframework
 	vinix := init_config(root, ['-Dtarget=aarch64-vinix', '-Dversion-string=1.3.0'])!
 	assert vinix.target.abi == 'musl'
-	assert vinix.app_runtime == 'ui2' && vinix.renderer == 'software' && vinix.emit_exe
+	assert vinix.app_runtime == 'ui' && vinix.renderer == 'software' && vinix.emit_exe
 	assert vinix.mode == .release_small
 	assert 'aarch64-unknown-linux-musl' in vinix.native_arguments()
 	embedded := init_config(root, ['-Dtarget=aarch64-macos', '-Dapp-runtime=none',

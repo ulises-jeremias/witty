@@ -175,7 +175,6 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 		hb := if d.cfg.system_libraries['harfbuzz'] { '' } else { d.build_harfbuzz(cxx)! }
 		d.add_package(mut deps, 'harfbuzz', 'harfbuzz', hb)!
 	}
-	deps.archives << d.build_cimgui(cxx)!
 	if d.cfg.target.darwin() {
 		deps.link_flags << '-lobjc'
 		for framework in ['Foundation', 'CoreFoundation', 'CoreGraphics', 'CoreText', 'CoreVideo',
@@ -203,8 +202,12 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 			glslang:     !d.cfg.system_libraries['glslang']
 			spirv_cross: !d.cfg.system_libraries['spirv-cross']
 		}) {
-			deps.archives << d.compile_native(library.name, library.root, library.sources, cxx,
-				library.flags)!
+			prebuilt := d.prebuilt_shader_library(library.name)!
+			deps.archives << if prebuilt != '' {
+				prebuilt
+			} else {
+				d.compile_native(library.name, library.root, library.sources, cxx, library.flags)!
+			}
 		}
 		for name, packages in {
 			'glslang':     ['glslang', 'glslang-default-resource-limits']
@@ -243,43 +246,6 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 	d.generate_help_strings()!
 	deps.defines << 'generated_help_strings'
 	return deps
-}
-
-pub fn (d Driver) build_cimgui(options NativeCompileOptions) !string {
-	root := os.join_path(d.cfg.root, 'cimgui')
-	mut sources := ['vendor/imgui/imgui_demo.cpp', 'vendor/imgui/imgui_draw.cpp',
-		'vendor/imgui/imgui_tables.cpp', 'vendor/imgui/imgui_widgets.cpp', 'vendor/imgui/imgui.cpp',
-		'vendor/imgui/misc/freetype/imgui_freetype.cpp', 'vendor/dear_bindings/dcimgui.cpp',
-		'vendor/dear_bindings/dcimgui_internal.cpp', 'ext.cpp', 'text_filter.cpp', 'detail.cpp']
-	mut flags := ['-std=c++17', '-DIMGUI_HAS_DOCK=1', '-DIMGUI_USE_WCHAR32=1',
-		'-DIMGUI_DISABLE_OBSOLETE_FUNCTIONS=1', '-DIMGUI_ENABLE_FREETYPE=1',
-		'-I' +
-			os.join_path(root, 'vendor', 'imgui'),
-		'-I' +
-			os.join_path(root, 'vendor', 'imgui', 'backends'),
-		'-I' +
-			os.join_path(root, 'vendor', 'dear_bindings')]
-	flags << if d.cfg.target.os == 'windows' {
-		'-DIMGUI_IMPL_API=extern\t"C"\t__declspec(dllexport)'
-	} else {
-		'-DIMGUI_IMPL_API=extern\t"C"'
-	}
-	if d.cfg.target.os == 'freebsd' || d.cfg.target.abi == 'musl' { flags << '-fPIC' }
-	if d.cfg.system_libraries['freetype'] {
-		flags << checked_process(d.cfg.root, ['pkg-config', '--cflags', 'freetype2'])!.trim_space().split(' ').filter(it.len > 0)
-	} else {
-		flags << '-I' + os.join_path(d.native_package('freetype')!, 'include')
-	}
-	if d.cfg.target.darwin() {
-		sources << ['metal_backend.mm', 'metal_bridge.mm']
-	}
-	if d.cfg.target.os == 'macos' {
-		sources << 'vendor/imgui/backends/imgui_impl_osx.mm'
-	}
-	if d.cfg.renderer == 'opengl' {
-		sources << ['vendor/imgui/backends/imgui_impl_opengl3.cpp', 'opengl_bridge.cpp']
-	}
-	return d.compile_native('dcimgui', root, sources, options, flags)
 }
 
 pub fn (d Driver) build_simd(options NativeCompileOptions) ![]string {

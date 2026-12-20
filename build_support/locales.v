@@ -45,7 +45,7 @@ pub fn (d Driver) update_translations() ! {
 		'--msgid-bugs-address=m@mitchellh.com', '--copyright-holder="Mitchell Hashimoto, Ghostty contributors"', '-o', '-']
 	// Input paths must be relative to the checkout, and source files sorted,
 	// because extraction locations become part of the committed catalogs.
-	mut sources := os.walk_ext(os.join_path(d.cfg.root, 'apprt', 'ui2_runtime'), '.v')
+	mut sources := os.walk_ext(os.join_path(d.cfg.root, 'apprt', 'ui_runtime'), '.v')
 	sources.sort()
 	for path in sources { args << path[d.cfg.root.len + 1..] }
 	pot := checked_process(d.cfg.root, args)!

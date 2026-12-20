@@ -4,12 +4,12 @@ import os
 
 // Stage the compositor's hosted UI backend alongside the same pinned UI
 // sources used by the desktop builds. The other UI cache remains untouched.
-fn (d Driver) prepare_vinix_ui2() ! {
+fn (d Driver) prepare_vinix_ui() ! {
 	root := os.getenv_opt('WITTY_VINIX_SOURCE') or { os.join_path(d.cfg.root, '..', 'vinix') }
 	tools := os.join_path(os.real_path(root), 'desktop', 'tools')
-	stage := os.join_path(tools, 'stage_ui2')
+	stage := os.join_path(tools, 'stage_ui')
 	if !os.is_file(stage) {
-		return error('set WITTY_VINIX_SOURCE to a Vinix checkout with desktop/tools/stage_ui2')
+		return error('set WITTY_VINIX_SOURCE to a Vinix checkout with desktop/tools/stage_ui')
 	}
 	checked_process(d.cfg.root, ['bash', '.github/scripts/install-ui.sh'])!
 	upstream := d.cache_path('ui-modules', 'ui')
@@ -17,7 +17,7 @@ fn (d Driver) prepare_vinix_ui2() ! {
 	destination := os.join_path(modules, 'ui')
 	os.mkdir_all(os.dir(destination))!
 	checked_process_env(d.cfg.root, [stage, destination, upstream,
-		os.join_path(tools, 'ui2_vinix_backend.v')], {
+		os.join_path(tools, 'ui_vinix_backend.v')], {
 		'V': d.cfg.compiler
 	}, false)!
 
@@ -35,14 +35,14 @@ fn (d Driver) prepare_vinix_ui2() ! {
 }
 
 pub fn (d Driver) check_vinix() ! {
-	if d.cfg.target.os != 'vinix' || d.cfg.app_runtime != 'ui2' {
-		return error('check-vinix requires a Vinix UI2 target')
+	if d.cfg.target.os != 'vinix' || d.cfg.app_runtime != 'ui' {
+		return error('check-vinix requires a Vinix UI target')
 	}
 	defer { os.rmdir_all(d.vinix_module_dir()) or {} }
-	d.prepare_vinix_ui2()!
+	d.prepare_vinix_ui()!
 	checked_process(d.cfg.root, [d.cfg.compiler, '-b', 'c', '-path', d.compiler_module_path()!, '-os', 'linux',
 		'-arch', if d.cfg.target.arch == 'aarch64' { 'arm64' } else { 'amd64' }, '-d', 'managed_native',
-		'-d', 'app_runtime_ui2', '-d', 'vinix', '-d', 'musl', '-d', 'renderer_software', '-d',
+		'-d', 'app_runtime_ui', '-d', 'vinix', '-d', 'musl', '-d', 'renderer_software', '-d',
 		'ui_headless', '-d', 'no_sokol_app', '-check', d.cfg.root])!
 }
 

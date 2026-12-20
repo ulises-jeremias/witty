@@ -28,7 +28,7 @@ $(BUILD_TOOL): Makefile $(V_BIN) $(wildcard build_assets/native/*.json tools/bui
 
 check:
 	bash .github/scripts/install-ui.sh
-	"$(V)" -b c -path "$(CURDIR)|$(CURDIR)/.witty-build/ui-modules|@vlib|@vmodules" -d managed_native -d app_runtime_ui2 -d ui_custom_rendering -check .
+	"$(V)" -b c -path "$(CURDIR)|$(CURDIR)/.witty-build/ui-modules|@vlib|@vmodules" -d managed_native -d app_runtime_ui -d ui_custom_rendering -check .
 
 vinix:
 	"$(V)" -b c -path "$(CURDIR)|@vlib|@vmodules" run tools/build install "-Dtarget=$(VINIX_TARGET)" --prefix "$(VINIX_PREFIX)"

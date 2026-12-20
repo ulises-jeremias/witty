@@ -118,7 +118,7 @@ fn install_native_action_menu(app_menu ObjId, file_menu ObjId, edit_menu ObjId, 
 	}
 	menu_add_separator(view_menu)
 	for pair in [['Command Palette', 'toggle_command_palette'], ['Read-Only Mode', 'toggle_readonly'],
-		['Terminal Inspector', 'inspector:toggle'], ['Reset Window Size', 'reset_window_size'],
+		['Reset Window Size', 'reset_window_size'],
 		['Toggle Background Opacity', 'toggle_background_opacity']] {
 		source_binding_menu(view_menu, pair[0], pair[1])
 	}

@@ -1,10 +1,10 @@
 module inspector
 
-import cimgui
 import terminal
 
-// DetachableHeader is the state from Ghostty's inspector/widgets.zig. Its
-// rendering is performed by cimgui so the native ImVec2 layout is preserved.
+// DetachableHeader is the state from Ghostty's inspector/widgets.zig. The
+// ui-based inspector has no detachable windows, so a header is always drawn
+// attached, as a collapsing header.
 pub struct DetachableHeader {
 mut:
 	detached     bool
@@ -13,7 +13,8 @@ mut:
 }
 
 // DetachableHeaderState is the state for Ghostty's callback-based detachable
-// header helper. first_show is internal and resets whenever the window closes.
+// header helper. show_window is retained for callers; content is always shown
+// beneath the header.
 pub struct DetachableHeaderState {
 pub mut:
 	show_window bool
@@ -21,56 +22,38 @@ mut:
 	first_show bool
 }
 
-// help_marker draws a disabled marker and its hover tooltip. The explicit
-// context is the V binding equivalent of Ghostty's current ImGui context.
-pub fn help_marker(context cimgui.Context, text string) {
+// help_marker draws a disabled marker with a hover tooltip.
+pub fn help_marker(mut context Gui, text string) {
 	context.help_marker(text)
 }
 
-// detachable_header renders content either beneath a collapsing header or in
-// a detached window. V's generic callback is the direct counterpart of the
-// source anytype context and comptime callback.
-pub fn detachable_header[T](context cimgui.Context, label string, mut state DetachableHeaderState, value T, content_fn fn (T)) {
-	mode, show_window, first_show := context.detachable_header_state_begin(label,
-		state.show_window, state.first_show)
-	state.show_window = show_window
-	state.first_show = first_show
-	defer {
-		context.detachable_header_state_end(mode)
-	}
-	if mode & 2 != 0 {
+// detachable_header renders content beneath a collapsing header. V's generic
+// callback is the counterpart of the source anytype context and comptime
+// callback.
+pub fn detachable_header[T](mut context Gui, label string, mut state DetachableHeaderState, value T, content_fn fn (T)) {
+	state.first_show = false
+	if context.collapsing_header(label) {
 		content_fn(value)
 	}
 }
 
-// window_end closes a detached window begun by window.
-//
-// The explicit context is the V binding equivalent of Ghostty's process-wide
-// cimgui functions.
-pub fn (self &DetachableHeader) window_end(context cimgui.Context) {
+// window_end is kept for the source API; there are no detached windows.
+pub fn (self &DetachableHeader) window_end(mut context Gui) {
 	_ = self
-	context.end_window()
+	_ = context
 }
 
-// window begins the detached representation of this header. none means the
-// header is attached and no window was created; otherwise the returned value
-// reports whether the detached window's contents are visible.
-pub fn (mut self DetachableHeader) window(context cimgui.Context, label string) ?bool {
-	state, detached, first := context.detachable_window(label, self.detached, self.window_first,
-		self.dock)
-	self.detached = detached
-	self.window_first = first
-	if state < 0 {
-		return none
-	}
-	return state == 1
+// window always reports none: the header is attached and no window exists.
+pub fn (mut self DetachableHeader) window(mut context Gui, label string) ?bool {
+	_ = context
+	_ = label
+	return none
 }
 
-// header draws the attached collapsing header and updates the detach state.
-pub fn (mut self DetachableHeader) header(context cimgui.Context, label string) bool {
-	open, detached := context.detachable_header(label, self.detached)
-	self.detached = detached
-	return open
+// header draws the collapsing header.
+pub fn (mut self DetachableHeader) header(mut context Gui, label string) bool {
+	self.detached = false
+	return context.collapsing_header(label)
 }
 
 pub struct TerminalInfo {
@@ -84,84 +67,53 @@ mut:
 	screens       map[terminal.ScreenKey]ScreenInfo
 }
 
-pub fn (mut self TerminalInfo) draw(context cimgui.Context, open bool, mut term terminal.Terminal) {
+// draw renders the Terminal panel. The former palette and screen windows are
+// shown inline below the headers, each with a Close button.
+pub fn (mut self TerminalInfo) draw(mut context Gui, open bool, mut term terminal.Terminal) {
 	if open {
-		self.draw_open(context, mut term)
-	}
-
-	if visible := self.misc_header.window(context, 'Terminal Misc') {
-		if visible {
-			draw_terminal_misc(context, term)
-		}
-		self.misc_header.window_end(context)
-	}
-
-	if visible := self.layout_header.window(context, 'Terminal Layout') {
-		if visible {
-			draw_terminal_layout(context, mut term)
-		}
-		self.layout_header.window_end(context)
-	}
-
-	if visible := self.mouse_header.window(context, 'Terminal Mouse') {
-		if visible {
-			draw_terminal_mouse(context, term)
-		}
-		self.mouse_header.window_end(context)
-	}
-
-	if visible := self.color_header.window(context, 'Terminal Color') {
-		if visible {
-			self.show_palette = draw_terminal_color(context, term, self.show_palette)
-		}
-		self.color_header.window_end(context)
-	}
-
-	if visible := self.modes_header.window(context, 'Terminal Modes') {
-		if visible {
-			draw_terminal_modes(context, term)
-		}
-		self.modes_header.window_end(context)
+		self.draw_open(mut context, mut term)
 	}
 
 	if self.show_palette {
-		visible, palette_open := context.begin_window_open('256-Color Palette', self.show_palette)
-		self.show_palette = palette_open
-		if visible {
-			draw_terminal_palette(context, 'palette', term.colors.palette.current)
+		context.separator_text('256-Color Palette')
+		context.push_id_str('palette_window')
+		if context.small_button('Close') {
+			self.show_palette = false
+		} else {
+			draw_terminal_palette(mut context, 'palette', term.colors.palette.current)
 		}
-		context.end_window()
+		context.pop_id()
 	}
 
-	self.draw_screen_window(context, .primary, mut term)
-	self.draw_screen_window(context, .alternate, mut term)
+	self.draw_screen_window(mut context, .primary, mut term)
+	self.draw_screen_window(mut context, .alternate, mut term)
 }
 
-fn (mut self TerminalInfo) draw_open(context cimgui.Context, mut term terminal.Terminal) {
-	draw_terminal_screens(context, mut term, mut self.screens)
+fn (mut self TerminalInfo) draw_open(mut context Gui, mut term terminal.Terminal) {
+	draw_terminal_screens(mut context, mut term, mut self.screens)
 
-	if self.misc_header.header(context, 'Misc') {
-		draw_terminal_misc(context, term)
+	if self.misc_header.header(mut context, 'Misc') {
+		draw_terminal_misc(mut context, term)
 	}
 
-	if self.layout_header.header(context, 'Layout') {
-		draw_terminal_layout(context, mut term)
+	if self.layout_header.header(mut context, 'Layout') {
+		draw_terminal_layout(mut context, mut term)
 	}
 
-	if self.mouse_header.header(context, 'Mouse') {
-		draw_terminal_mouse(context, term)
+	if self.mouse_header.header(mut context, 'Mouse') {
+		draw_terminal_mouse(mut context, term)
 	}
 
-	if self.color_header.header(context, 'Color') {
-		self.show_palette = draw_terminal_color(context, term, self.show_palette)
+	if self.color_header.header(mut context, 'Color') {
+		self.show_palette = draw_terminal_color(mut context, term, self.show_palette)
 	}
 
-	if self.modes_header.header(context, 'Modes') {
-		draw_terminal_modes(context, term)
+	if self.modes_header.header(mut context, 'Modes') {
+		draw_terminal_modes(mut context, term)
 	}
 }
 
-fn (mut self TerminalInfo) draw_screen_window(context cimgui.Context, key terminal.ScreenKey, mut term terminal.Terminal) {
+fn (mut self TerminalInfo) draw_screen_window(mut context Gui, key terminal.ScreenKey, mut term terminal.Terminal) {
 	if key !in self.screens {
 		return
 	}
@@ -169,29 +121,31 @@ fn (mut self TerminalInfo) draw_screen_window(context cimgui.Context, key termin
 		self.screens.delete(key)
 		return
 	}
-	context.set_next_window_size_max(400, 300)
-	visible, still_open := context.begin_window_open('Screen: ${key}', true)
-	mut info := self.screens[key]
-	info.draw(context, visible, mut screen, key, term.screens.active_key,
-		term.flags.modify_other_keys_2(), term.colors.palette.current)
-	context.end_window()
-	if still_open {
-		self.screens[key] = info
-	} else {
-		self.screens.delete(key)
+	context.separator_text('Screen: ${key}')
+	context.push_id_str('screen_${key}')
+	defer {
+		context.pop_id()
 	}
+	if context.small_button('Close') {
+		self.screens.delete(key)
+		return
+	}
+	mut info := self.screens[key]
+	info.draw(mut context, true, mut screen, key, term.screens.active_key,
+		term.flags.modify_other_keys_2(), term.colors.palette.current)
+	self.screens[key] = info
 }
 
-fn draw_terminal_screens(context cimgui.Context, mut term terminal.Terminal, mut screens map[terminal.ScreenKey]ScreenInfo) {
-	if !context.begin_table('screens', 3, cimgui.table_flags_borders_row_bg_sizing_fixed_fit) {
+fn draw_terminal_screens(mut context Gui, mut term terminal.Terminal, mut screens map[terminal.ScreenKey]ScreenInfo) {
+	if !context.begin_table('screens', 3, table_flags_borders_row_bg_sizing_fixed_fit) {
 		return
 	}
 	defer {
 		context.end_table()
 	}
-	context.table_setup_column('Screen', cimgui.table_column_width_fixed, 0)
-	context.table_setup_column('Status', cimgui.table_column_width_fixed, 0)
-	context.table_setup_column('', cimgui.table_column_width_fixed, 0)
+	context.table_setup_column('Screen', table_column_width_fixed, 0)
+	context.table_setup_column('Status', table_column_width_fixed, 0)
+	context.table_setup_column('', table_column_width_fixed, 0)
 	context.screens_table_headers('A terminal can have multiple screens, only one of which is active at a time. Each screen has its own grid, contents, and other state. This section allows you to inspect the different screens managed by the terminal.')
 
 	for key in [terminal.ScreenKey.primary, .alternate] {
@@ -202,11 +156,11 @@ fn draw_terminal_screens(context cimgui.Context, mut term terminal.Terminal, mut
 		context.text(key.str())
 		context.table_set_column(1)
 		if active {
-			context.text_colored(cimgui.Color{ r: 0.4, g: 1.0, b: 0.4 }, 'active')
+			context.text_colored(Color{ r: 0.4, g: 1.0, b: 0.4 }, 'active')
 		} else if initialized {
-			context.text_colored(cimgui.Color{ r: 0.6, g: 0.6, b: 0.6 }, 'initialized')
+			context.text_colored(Color{ r: 0.6, g: 0.6, b: 0.6 }, 'initialized')
 		} else {
-			context.text_colored(cimgui.Color{ r: 0.4, g: 0.4, b: 0.4 }, '(not initialized)')
+			context.text_colored(Color{ r: 0.4, g: 0.4, b: 0.4 }, '(not initialized)')
 		}
 		context.table_set_column(2)
 		context.push_id_int(int(key))
@@ -219,7 +173,7 @@ fn draw_terminal_screens(context cimgui.Context, mut term terminal.Terminal, mut
 	}
 }
 
-fn draw_terminal_misc(context cimgui.Context, term &terminal.Terminal) {
+fn draw_terminal_misc(mut context Gui, term &terminal.Terminal) {
 	if !context.begin_table('table_misc', 2, 0) {
 		return
 	}
@@ -227,7 +181,7 @@ fn draw_terminal_misc(context cimgui.Context, term &terminal.Terminal) {
 		context.end_table()
 	}
 
-	draw_terminal_label(context, 'Working Directory',
+	draw_terminal_label(mut context, 'Working Directory',
 		'The current working directory reported by the shell.')
 	context.table_set_column(1)
 	if term.pwd.len > 0 {
@@ -236,11 +190,11 @@ fn draw_terminal_misc(context cimgui.Context, term &terminal.Terminal) {
 		context.text_disabled('(none)')
 	}
 
-	draw_terminal_label(context, 'Focused', 'Whether the terminal itself is currently focused.')
+	draw_terminal_label(mut context, 'Focused', 'Whether the terminal itself is currently focused.')
 	context.table_set_column(1)
 	context.checkbox('##focused', term.flags.focused())
 
-	draw_terminal_label(context, 'Previous Char',
+	draw_terminal_label(mut context, 'Previous Char',
 		'The previously printed character, used only for the REP sequence.')
 	context.table_set_column(1)
 	if previous := term.previous_char {
@@ -250,7 +204,7 @@ fn draw_terminal_misc(context cimgui.Context, term &terminal.Terminal) {
 	}
 }
 
-fn draw_terminal_layout(context cimgui.Context, mut term terminal.Terminal) {
+fn draw_terminal_layout(mut context Gui, mut term terminal.Terminal) {
 	if !context.begin_table('table_layout', 2, 0) {
 		return
 	}
@@ -258,15 +212,15 @@ fn draw_terminal_layout(context cimgui.Context, mut term terminal.Terminal) {
 		context.end_table()
 	}
 
-	draw_terminal_label(context, 'Grid', 'The size of the terminal grid in columns and rows.')
+	draw_terminal_label(mut context, 'Grid', 'The size of the terminal grid in columns and rows.')
 	context.table_set_column(1)
 	context.text('${term.cols}c x ${term.rows}r')
 
-	draw_terminal_label(context, 'Pixels', 'The size of the terminal grid in pixels.')
+	draw_terminal_label(mut context, 'Pixels', 'The size of the terminal grid in pixels.')
 	context.table_set_column(1)
 	context.text('${term.width_px}w x ${term.height_px}h')
 
-	draw_terminal_label(context, 'Scroll Region',
+	draw_terminal_label(mut context, 'Scroll Region',
 		'The scrolling region boundaries (top, bottom, left, right).')
 	context.table_set_column(1)
 	context.push_item_width_for_text('00000')
@@ -320,7 +274,7 @@ fn draw_terminal_layout(context cimgui.Context, mut term terminal.Terminal) {
 	}
 }
 
-fn draw_terminal_mouse(context cimgui.Context, term &terminal.Terminal) {
+fn draw_terminal_mouse(mut context Gui, term &terminal.Terminal) {
 	if !context.begin_table('table_mouse', 2, 0) {
 		return
 	}
@@ -328,20 +282,20 @@ fn draw_terminal_mouse(context cimgui.Context, term &terminal.Terminal) {
 		context.end_table()
 	}
 
-	draw_terminal_label(context, 'Event Mode',
+	draw_terminal_label(mut context, 'Event Mode',
 		'The mouse event reporting mode set by the application.')
 	context.table_set_column(1)
 	context.text(terminal_enum_name(term.flags.mouse_event().str()))
 
-	draw_terminal_label(context, 'Format', 'The mouse event encoding format.')
+	draw_terminal_label(mut context, 'Format', 'The mouse event encoding format.')
 	context.table_set_column(1)
 	context.text(terminal_enum_name(term.flags.mouse_format().str()))
 
-	draw_terminal_label(context, 'Shape', 'The current mouse cursor shape set by the application.')
+	draw_terminal_label(mut context, 'Shape', 'The current mouse cursor shape set by the application.')
 	context.table_set_column(1)
 	context.text(terminal_enum_name(term.mouse_shape.str()))
 
-	draw_terminal_label(context, 'Shift Capture',
+	draw_terminal_label(mut context, 'Shift Capture',
 		'XTSHIFTESCAPE state for capturing shift in mouse protocol.')
 	context.table_set_column(1)
 	if term.flags.mouse_shift_capture() == .null_ {
@@ -351,7 +305,7 @@ fn draw_terminal_mouse(context cimgui.Context, term &terminal.Terminal) {
 	}
 }
 
-fn draw_terminal_color(context cimgui.Context, term &terminal.Terminal, show_palette bool) bool {
+fn draw_terminal_color(mut context Gui, term &terminal.Terminal, show_palette bool) bool {
 	mut updated_show_palette := show_palette
 	context.text_wrapped('Color state for the terminal. Note these colors only apply to the palette and unstyled colors. Many modern terminal applications use direct RGB colors which are not reflected here.')
 	context.separator()
@@ -363,19 +317,19 @@ fn draw_terminal_color(context cimgui.Context, term &terminal.Terminal, show_pal
 		context.end_table()
 	}
 
-	draw_terminal_label(context, 'Background', 'Unstyled cell background color.')
+	draw_terminal_label(mut context, 'Background', 'Unstyled cell background color.')
 	context.table_set_column(1)
-	draw_dynamic_rgb(context, 'bg_color', term.colors.background)
+	draw_dynamic_rgb(mut context, 'bg_color', term.colors.background)
 
-	draw_terminal_label(context, 'Foreground', 'Unstyled cell foreground color.')
+	draw_terminal_label(mut context, 'Foreground', 'Unstyled cell foreground color.')
 	context.table_set_column(1)
-	draw_dynamic_rgb(context, 'fg_color', term.colors.foreground)
+	draw_dynamic_rgb(mut context, 'fg_color', term.colors.foreground)
 
-	draw_terminal_label(context, 'Cursor', 'Cursor coloring set by escape sequences.')
+	draw_terminal_label(mut context, 'Cursor', 'Cursor coloring set by escape sequences.')
 	context.table_set_column(1)
-	draw_dynamic_rgb(context, 'cursor_color', term.colors.cursor)
+	draw_dynamic_rgb(mut context, 'cursor_color', term.colors.cursor)
 
-	draw_terminal_label(context, 'Palette', 'The 256-color palette.')
+	draw_terminal_label(mut context, 'Palette', 'The 256-color palette.')
 	context.table_set_column(1)
 	if context.button('View') {
 		updated_show_palette = true
@@ -383,17 +337,17 @@ fn draw_terminal_color(context cimgui.Context, term &terminal.Terminal, show_pal
 	return updated_show_palette
 }
 
-fn draw_terminal_modes(context cimgui.Context, term &terminal.Terminal) {
-	if !context.begin_table('table_modes', 3, cimgui.table_flags_row_bg_sizing_fixed_fit) {
+fn draw_terminal_modes(mut context Gui, term &terminal.Terminal) {
+	if !context.begin_table('table_modes', 3, table_flags_row_bg_sizing_fixed_fit) {
 		return
 	}
 	defer {
 		context.end_table()
 	}
 
-	context.table_setup_column('', cimgui.table_column_no_resize, 0)
-	context.table_setup_column('Number', cimgui.table_column_prefer_sort_ascending, 0)
-	context.table_setup_column('Name', cimgui.table_column_width_stretch, 0)
+	context.table_setup_column('', table_column_no_resize, 0)
+	context.table_setup_column('Number', table_column_prefer_sort_ascending, 0)
+	context.table_setup_column('Name', table_column_width_stretch, 0)
 	context.table_headers_row()
 
 	$for enum_value in terminal.Mode.values {
@@ -411,7 +365,7 @@ fn draw_terminal_modes(context cimgui.Context, term &terminal.Terminal) {
 	}
 }
 
-fn draw_dynamic_rgb(context cimgui.Context, label string, rgb terminal.DynamicRGB) bool {
+fn draw_dynamic_rgb(mut context Gui, label string, rgb terminal.DynamicRGB) bool {
 	columns := if rgb.override_color != none { 2 } else { 1 }
 	if !context.begin_table(label, columns, 1 << 13) {
 		return false
@@ -421,18 +375,18 @@ fn draw_dynamic_rgb(context cimgui.Context, label string, rgb terminal.DynamicRG
 	}
 
 	if rgb.override_color != none {
-		context.table_setup_column('##label', cimgui.table_column_width_fixed, 0)
+		context.table_setup_column('##label', table_column_width_fixed, 0)
 	}
-	context.table_setup_column('##value', cimgui.table_column_width_stretch, 0)
+	context.table_setup_column('##value', table_column_width_stretch, 0)
 
 	if color := rgb.override_color {
 		context.table_next_row()
 		context.table_set_column(0)
 		context.text('override:')
 		context.same_line()
-		help_marker(context, 'Overridden color set by escape sequences.')
+		help_marker(mut context, 'Overridden color set by escape sequences.')
 		context.table_set_column(1)
-		context.color_edit3('##override', cimgui_color(color), cimgui.color_edit_flags_none)
+		context.color_edit3('##override', gui_color(color), color_edit_flags_none)
 	}
 
 	context.table_next_row()
@@ -441,17 +395,17 @@ fn draw_dynamic_rgb(context cimgui.Context, label string, rgb terminal.DynamicRG
 		if rgb.override_color != none {
 			context.text('default:')
 			context.same_line()
-			help_marker(context, 'Default color from configuration.')
+			help_marker(mut context, 'Default color from configuration.')
 			context.table_set_column(1)
 		}
-		context.color_edit3('##default', cimgui_color(color), cimgui.color_edit_flags_none)
+		context.color_edit3('##default', gui_color(color), color_edit_flags_none)
 	} else {
 		context.text_disabled('(unset)')
 	}
 	return false
 }
 
-fn draw_terminal_palette(context cimgui.Context, label string, palette [256]terminal.RGB) {
+fn draw_terminal_palette(mut context Gui, label string, palette [256]terminal.RGB) {
 	context.push_id_str(label)
 	defer {
 		context.pop_id()
@@ -464,30 +418,28 @@ fn draw_terminal_palette(context cimgui.Context, label string, palette [256]term
 				context.same_line()
 			}
 			context.push_id_int(index)
-			context.color_edit3('##color', cimgui_color(palette_color),
-				cimgui.color_edit_flags_no_inputs)
-			if context.item_hovered_delay_short() {
-				context.tooltip('${index}: #${palette_color.r:02X}${palette_color.g:02X}${palette_color.b:02X}')
-			}
+			context.color_edit3('##color', gui_color(palette_color),
+				color_edit_flags_no_inputs)
+			context.item_tooltip('${index}: #${palette_color.r:02X}${palette_color.g:02X}${palette_color.b:02X}')
 			context.pop_id()
 		}
 	}
 }
 
-fn draw_terminal_label(context cimgui.Context, label string, help string) {
+fn draw_terminal_label(mut context Gui, label string, help string) {
 	context.table_next_row()
 	context.table_set_column(0)
 	context.text(label)
 	context.same_line()
-	help_marker(context, help)
+	help_marker(mut context, help)
 }
 
 fn terminal_enum_name(value string) string {
 	return if value.ends_with('_') { value[..value.len - 1] } else { value }
 }
 
-fn cimgui_color(color terminal.RGB) cimgui.Color {
-	return cimgui.Color{
+fn gui_color(color terminal.RGB) Color {
+	return Color{
 		r: f32(color.r) / 255.0
 		g: f32(color.g) / 255.0
 		b: f32(color.b) / 255.0

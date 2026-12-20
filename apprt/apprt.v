@@ -11,7 +11,7 @@ import log
 // getting user input (mouse/keyboard), etc.
 //
 // This enables compile-time interfaces to be built to swap out the underlying
-// application runtime. For example: UI2, macOS Cocoa, or a browser.
+// application runtime. For example: UI, macOS Cocoa, or a browser.
 //
 // The goal is to have different implementations share as much of the core
 // logic as possible, and to only reach out to platform-specific implementation
@@ -546,8 +546,6 @@ pub mut:
 	config SurfaceConfig
 	// The surface size.
 	size SurfaceSizeInfo
-	// Inspector, if active.
-	inspector ?&voidptr
 }
 
 pub fn (mut s CoreSurface) init(config voidptr, core_app &CoreApp, app &App, surface voidptr) ! {
@@ -825,29 +823,6 @@ pub fn (mut s CoreSurface) set_font_size(size FontSize) ! {
 	s.font_size = size
 }
 
-pub fn (mut s CoreSurface) activate_inspector() ! {
-	if !isnil(s.backend) && g_core_bridge.surface_inspector_on != unsafe { nil } {
-		g_core_bridge.surface_inspector_on(s.backend)!
-		s.sync_backend()
-	}
-}
-
-pub fn (mut s CoreSurface) deactivate_inspector() {
-	if !isnil(s.backend) && g_core_bridge.surface_inspector_off != unsafe { nil } {
-		g_core_bridge.surface_inspector_off(s.backend)
-		s.sync_backend()
-	}
-}
-
-// render_inspector draws the core-owned inspector state into the Dear ImGui
-// context identified by context_handle.
-pub fn (mut s CoreSurface) render_inspector(context_handle voidptr) {
-	if !isnil(s.backend) && !isnil(context_handle)
-		&& g_core_bridge.surface_inspector_render != unsafe { nil } {
-		g_core_bridge.surface_inspector_render(s.backend, context_handle)
-	}
-}
-
 pub fn (s CoreSurface) key_event_is_binding(event voidptr) ?voidptr {
 	if !isnil(s.backend) && !isnil(event) && g_core_bridge.surface_key_binding != unsafe { nil } {
 		return g_core_bridge.surface_key_binding(s.backend, unsafe { &input.KeyEvent(event) })
@@ -888,7 +863,6 @@ fn (mut s CoreSurface) sync_backend() {
 	s.font_size = snapshot.font_size
 	s.size = snapshot.size
 	s.config = snapshot.config
-	s.inspector = snapshot.inspector
 }
 
 // InputEffect represents the effect of processing an input event.
@@ -966,7 +940,6 @@ pub:
 	font_size    FontSize
 	size         SurfaceSizeInfo
 	config       SurfaceConfig
-	inspector    ?&voidptr
 }
 
 pub type CoreAppCreateFn = fn () !voidptr
@@ -1047,7 +1020,6 @@ pub type CoreSurfaceFontSizeFn = fn (voidptr, FontSize) !
 
 pub type CoreSurfaceKeyBindingFn = fn (voidptr, &input.KeyEvent) ?voidptr
 
-pub type CoreSurfaceInspectorRenderFn = fn (voidptr, voidptr)
 
 pub type CoreSurfaceDisplayIdFn = fn (voidptr, u32)
 
@@ -1104,9 +1076,6 @@ pub:
 	surface_pwd              CoreSurfacePwdFn = unsafe { nil }
 	surface_clipboard        CoreSurfaceClipboardFn = unsafe { nil }
 	surface_font_size        CoreSurfaceFontSizeFn = unsafe { nil }
-	surface_inspector_on     CoreSurfaceVoidFn = unsafe { nil }
-	surface_inspector_off    CoreSurfaceCloseFn = unsafe { nil }
-	surface_inspector_render CoreSurfaceInspectorRenderFn = unsafe { nil }
 	surface_key_binding      CoreSurfaceKeyBindingFn = unsafe { nil }
 	surface_display_id       CoreSurfaceDisplayIdFn = unsafe { nil }
 	surface_quicklook_font   CoreSurfaceQuicklookFontFn = unsafe { nil }

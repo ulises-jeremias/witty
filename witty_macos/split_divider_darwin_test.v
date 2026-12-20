@@ -72,31 +72,3 @@ fn test_native_split_divider_color_and_backing_geometry() ! {
 	}
 }
 
-fn test_native_inspector_divider_backing_pixels() ! {
-	bounds := objc_rect(0, 0, 103, 62)
-	background := u32(0x161820)
-	divider := u32(0x47637c)
-	for index, ratio in [0.5, 0.63] {
-		center := [30, 38][index]
-		state := NativeSurfaceScroll{ inspector_ratio: ratio, inspector_divider_color: divider }
-		for scale in [1, 2] {
-			width, height := int(bounds.width) * scale, int(bounds.height) * scale
-			pixels := split_divider_fixture_pixels(bounds, background, scale,
-				fn [state, bounds, scale] (context voidptr) { state.draw_inspector_divider(context, bounds, scale) })!
-			if output := os.getenv_opt('WITTY_SPLIT_DIVIDER_OUTPUT') {
-				stbi.stbi_write_png(os.join_path(output, 'inspector-${center}-${scale}x-witty.png'), width,
-					height, 4, pixels.data, width * 4)!
-			}
-			first_row := center * scale - (scale - 1)
-			for y in 0 .. height {
-				expected := if y >= first_row && y < first_row + scale { divider } else { background }
-				for x in 0 .. width {
-					offset := (y * width + x) * 4
-					rgb := (u32(pixels[offset]) << 16) | (u32(pixels[offset + 1]) << 8) | u32(pixels[offset + 2])
-					assert rgb == expected, 'inspector ${ratio} ${scale}x at (${x}, ${y})'
-					assert pixels[offset + 3] == 255
-				}
-			}
-		}
-	}
-}

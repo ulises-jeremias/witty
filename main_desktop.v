@@ -1,7 +1,7 @@
 module main
 
-$if (linux || macos || windows) && app_runtime_ui2 ? && !app_runtime_none ? {
-	import apprt.ui2_runtime
+$if (linux || macos || windows) && app_runtime_ui ? && !app_runtime_none ? {
+	import apprt.ui_runtime
 	import core
 	import global_state
 	import internal_os
@@ -55,7 +55,7 @@ $if (linux || macos || windows) && app_runtime_ui2 ? && !app_runtime_none ? {
 			app.destroy()
 		}
 
-		ui2_runtime.run(mut app, screenshot.path, screenshot.delay) or {
+		ui_runtime.run(mut app, screenshot.path, screenshot.delay) or {
 			desktop_startup_error('Witty: ${err}')
 		}
 	}

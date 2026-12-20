@@ -90,7 +90,7 @@ def check_shader_reload(binary, output):
 
 
 
-def check_ui2_input(binary, output):
+def check_ui_input(binary, output):
     work = output / "terminal-input"
     work.mkdir()
     events = work / "pty.log"
@@ -170,10 +170,10 @@ def main():
         if "error initializing postprocess shaders" not in log.read_text():
             raise RuntimeError(f"Expected OpenGL to reject the post-processing pipeline. See {log}")
         check_shader_reload(binary, output)
-        check_ui2_input(binary, output)
+        check_ui_input(binary, output)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Linux screenshot check failed: {error}\n")
-    print(f"Verified initial PTY and screenshot sizing, full-width erase, shader fallback and reload, and input through UI2 tabs and splits. See {output}")
+    print(f"Verified initial PTY and screenshot sizing, full-width erase, shader fallback and reload, and input through UI tabs and splits. See {output}")
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ pub fn (d Driver) app_backend() string {
 	if d.cfg.steps == ['fastc'] { return 'fastc' }
 	if os.getenv('WITTY_BACKEND') == 'c' { return 'c' }
 	host := host_target()
-	if d.cfg.app_runtime != 'ui2' || d.cfg.target.os != host.os || d.cfg.target.arch != host.arch
+	if d.cfg.app_runtime != 'ui' || d.cfg.target.os != host.os || d.cfg.target.arch != host.arch
 		|| d.cfg.target.abi == 'musl' || d.cfg.mode in [.release_safe, .release_small] {
 		return 'c'
 	}
@@ -79,15 +79,15 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 		args << '-parallel-cc'
 	}
 	args << ['-d', 'managed_native']
-	if !d.cfg.target.wasm() && (artifact != .exe || d.cfg.app_runtime != 'ui2' || d.cfg.target.os == 'vinix') {
-		// Vinix hosts UI2 directly and supplies its own application loop.
+	if !d.cfg.target.wasm() && (artifact != .exe || d.cfg.app_runtime != 'ui' || d.cfg.target.os == 'vinix') {
+		// Vinix hosts UI directly and supplies its own application loop.
 		args << ['-d', 'no_sokol_app']
 	}
-	if d.cfg.app_runtime == 'ui2' && d.cfg.target.os in ['macos', 'windows'] {
+	if d.cfg.app_runtime == 'ui' && d.cfg.target.os in ['macos', 'windows'] {
 		args << ['-d', 'ui_custom_rendering']
 	}
-	if artifact == .exe && d.cfg.app_runtime == 'ui2' && d.cfg.renderer != 'software' {
-		// UI2 uses the GPU atlas. Terminal captures read the pane texture directly.
+	if artifact == .exe && d.cfg.app_runtime == 'ui' && d.cfg.renderer != 'software' {
+		// UI uses the GPU atlas. Terminal captures read the pane texture directly.
 		args << ['-d', 'gg_gpu_only_text_atlas']
 		if d.cfg.target.os == 'macos' {
 			args << ['-d', 'gg_text_buff_size=512', '-cflags', '-DV_SOKOL_MTL_INLINE_UNIFORMS']
@@ -111,7 +111,7 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 	}
 	if d.cfg.target.os == 'vinix' {
 		args << ['-d', 'vinix', '-d', 'use_bundled_libgc']
-		if artifact == .exe && d.cfg.app_runtime == 'ui2' {
+		if artifact == .exe && d.cfg.app_runtime == 'ui' {
 			args << ['-d', 'ui_headless', '-ldflags', '-static']
 		}
 	}
@@ -183,7 +183,7 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 // links_native_shared_library reports whether a TinyCC build links the native archives
 // through a shared library: Linux Debug builds of the app with FastC.
 fn (d Driver) links_native_shared_library() bool {
-	return d.cfg.target.os == 'linux' && d.cfg.target.abi != 'musl' && d.cfg.app_runtime == 'ui2'
+	return d.cfg.target.os == 'linux' && d.cfg.target.abi != 'musl' && d.cfg.app_runtime == 'ui'
 		&& d.tinycc(d.app_backend())
 }
 
@@ -423,13 +423,13 @@ pub fn (d Driver) build_library(deps NativeDeps, static_ bool) !string {
 }
 
 pub fn (d Driver) build_executable(deps NativeDeps) !string {
-	if d.cfg.app_runtime != 'ui2' { return error('the Witty executable requires the UI2 runtime') }
+	if d.cfg.app_runtime != 'ui' { return error('the Witty executable requires the UI runtime') }
 	if d.cfg.target.os == 'linux' && d.cfg.target.arch == host_target().arch
 		&& os.exists('/etc/NIXOS') && os.getenv_opt('IN_NIX_SHELL') == none {
 		return error('Detected building on and for NixOS outside of the Nix shell environment. Run nix develop -c v run tools/build.')
 	}
 	if d.cfg.target.os == 'vinix' {
-		d.prepare_vinix_ui2() or {
+		d.prepare_vinix_ui() or {
 			os.rmdir_all(d.vinix_module_dir()) or {}
 			return err
 		}

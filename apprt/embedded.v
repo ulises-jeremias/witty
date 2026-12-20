@@ -10,9 +10,6 @@ import input
 import configpkg
 import internal_os
 import math
-import time
-import cimgui
-import inspector
 import os
 
 // log_warn logs a warning message.
@@ -278,11 +275,6 @@ pub fn (mut self App) close_surface(mut surface Surface) {
 	unsafe { free(&surface) }
 }
 
-// redraw_inspector queues a render for the inspector.
-pub fn (mut self App) redraw_inspector(mut surface Surface) {
-	surface.queue_inspector_render()
-}
-
 // perform_action performs a given action. Returns true if the action was
 // able to be performed, false otherwise.
 pub fn (mut self App) perform_action(target_ Target, action ActionKey, data ActionValue) !bool {
@@ -466,7 +458,6 @@ pub mut:
 	content_scale ContentScale
 	size          SurfaceSize
 	cursor_pos    CursorPos
-	inspector_    ?&TerminalInspector
 
 	// The current title of the surface. The embedded apprt saves this so
 	// that getTitle works without the implementer needing to save it.
@@ -614,9 +605,6 @@ pub fn (mut self Surface) init(mut app App, opts SurfaceOptions) ! {
 
 // deinit shuts down the surface.
 pub fn (mut self Surface) deinit() {
-	// Shut down our inspector
-	self.free_inspector()
-
 	// Remove ourselves from the list of known surfaces in the app.
 	unsafe {
 		self.app.core_app.delete_surface(self)
@@ -624,28 +612,6 @@ pub fn (mut self Surface) deinit() {
 
 	// Clean up our core surface so that all the rendering and IO stop.
 	self.core_surface.deinit()
-}
-
-// init_inspector initializes the inspector instance. A surface can only
-// have one inspector at any given time, so this will return the previous
-// inspector if it was already initialized.
-pub fn (mut self Surface) init_inspector() !&TerminalInspector {
-	if v := self.inspector_ {
-		return v
-	}
-
-	mut insp := &TerminalInspector{}
-	insp.init(mut self)!
-	self.inspector_ = insp
-	return insp
-}
-
-// free_inspector frees the inspector if one is active.
-pub fn (mut self Surface) free_inspector() {
-	if mut v := self.inspector_ {
-		v.deinit()
-		self.inspector_ = none
-	}
 }
 
 // core returns a pointer to the core surface.
@@ -928,18 +894,6 @@ pub fn (mut self Surface) occlusion_callback(visible bool) {
 	}
 }
 
-// queue_inspector_render queues an inspector render.
-fn (mut self Surface) queue_inspector_render() {
-	self.app.perform_action(
-		Target(SurfaceTarget{ surface: voidptr(&self.core_surface) }),
-		.render_inspector,
-		ActionVoid{},
-	) or {
-		log_err('error rendering the inspector err=${err}')
-		return
-	}
-}
-
 // new_surface_options returns the options to use for a surface that
 // inherits from this one.
 pub fn (self &Surface) new_surface_options(context NewSurfaceContext) SurfaceOptions {
@@ -998,176 +952,6 @@ pub fn (self &Surface) default_termio_env() !map[string]string {
 fn (self &Surface) cursor_pos_to_pixels(pos CursorPos) !CursorPos {
 	scale := self.get_content_scale()!
 	return CursorPos{ x: pos.x * scale.x, y: pos.y * scale.y }
-}
-
-// -----------------------------------------------------------------------
-// TerminalInspector
-// -----------------------------------------------------------------------
-
-// TerminalInspector is the state required for the terminal inspector. A terminal
-// inspector is 1:1 with a Surface.
-pub struct TerminalInspector {
-pub mut:
-	surface       &Surface = unsafe { nil }
-	content_scale f64 = 1.0
-	context       cimgui.Context
-	metal_active  bool
-
-	// Our previous instant used to calculate delta time for animations.
-	prev_time_ns ?i64
-}
-
-// TerminalInspector.init initializes the inspector.
-pub fn (mut self TerminalInspector) init(mut surface Surface) ! {
-	context := cimgui.Context.create()!
-	context.set_backend_platform(.embedded)
-	inspector.setup(context)
-	self.surface = unsafe { surface }
-	self.context = context
-
-	surface.core_surface.activate_inspector() or {
-		log_err('failed to activate inspector err=${err}')
-	}
-}
-
-// deinit destroys the inspector.
-pub fn (mut self TerminalInspector) deinit() {
-	self.surface.core_surface.deactivate_inspector()
-	$if macos || ios {
-	if self.metal_active {
-		self.context.metal_shutdown()
-		self.metal_active = false
-	}
-	}
-	self.context.destroy()
-	self.context = cimgui.Context{}
-}
-
-// queue_render queues a render for the next frame.
-pub fn (mut self TerminalInspector) queue_render() {
-	self.surface.queue_inspector_render()
-}
-
-$if macos || ios {
-// init_metal initializes the inspector for a metal backend.
-pub fn (mut self TerminalInspector) init_metal(device voidptr) bool {
-	if self.metal_active {
-		self.context.metal_shutdown()
-		self.metal_active = false
-	}
-	if !self.context.metal_init(device) {
-		log_warn('failed to initialize metal backend')
-		return false
-	}
-	self.metal_active = true
-	log_debug('initialized metal backend')
-	return true
-}
-
-// render_metal renders the inspector using the Metal backend.
-pub fn (mut self TerminalInspector) render_metal(command_buffer voidptr, desc voidptr) ! {
-	self.prepare_metal_frame(desc)!
-	self.context.metal_render(command_buffer, desc)
-}
-
-// prepare_metal_frame advances the inspector and produces Dear ImGui draw data.
-pub fn (mut self TerminalInspector) prepare_metal_frame(desc voidptr) ! {
-	if !self.metal_active {
-		return error('inspector Metal backend is not initialized')
-	}
-
-	// Ghostty submits two frames so Dear ImGui completes all internal state
-	// processing before the draw data is encoded.
-	for _ in 0 .. 2 {
-		self.context.metal_new_frame(desc)
-		self.new_frame()!
-		self.surface.core_surface.render_inspector(self.context.handle)
-		self.context.render_frame()
-	}
-}
-
-}
-
-// update_content_scale updates the inspector's content scale.
-pub fn (mut self TerminalInspector) update_content_scale(x f64, y f64) {
-	_ = y
-
-	// Cache our scale because we use it for cursor position calculations.
-	self.content_scale = x
-	self.context.reset_style(f32(x))
-}
-
-// update_size updates the inspector's display size.
-pub fn (mut self TerminalInspector) update_size(width u32, height u32) {
-	self.context.set_size(width, height)
-}
-
-// mouse_button_callback handles a mouse button event for the inspector.
-pub fn (mut self TerminalInspector) mouse_button_callback(action input.MouseButtonState, button input.MouseButton, mods input.Mods) {
-	_ = mods
-	self.queue_render()
-
-	imgui_button := match button {
-		.left { cimgui.MouseButton.left }
-		.middle { cimgui.MouseButton.middle }
-		.right { cimgui.MouseButton.right }
-		else {
-			return
-		}
-	}
-	self.context.add_mouse_button(imgui_button, action == .press)
-}
-
-// scroll_callback handles a scroll event for the inspector.
-pub fn (mut self TerminalInspector) scroll_callback(xoff f64, yoff f64, mods input.ScrollMods) {
-	self.queue_render()
-
-	scale := if mods.precision() { 0.1 } else { 1.0 }
-	self.context.add_mouse_wheel(f32(xoff * scale), f32(yoff * scale))
-}
-
-// cursor_pos_callback handles a cursor position update for the inspector.
-pub fn (mut self TerminalInspector) cursor_pos_callback(x f64, y f64) {
-	self.queue_render()
-	self.context.add_mouse_pos(f32(x * self.content_scale), f32(y * self.content_scale))
-}
-
-// focus_callback handles focus state changes for the inspector.
-pub fn (mut self TerminalInspector) focus_callback(focused bool) {
-	self.queue_render()
-	self.context.add_focus(focused)
-}
-
-// text_callback handles text input for the inspector.
-pub fn (mut self TerminalInspector) text_callback(text string) {
-	self.queue_render()
-	self.context.add_text(text)
-}
-
-// key_callback handles key input for the inspector.
-pub fn (mut self TerminalInspector) key_callback(action input.KeyAction, key input.Key, mods input.Mods) ! {
-	self.queue_render()
-
-	self.context.add_key(.left_shift, mods.shift())
-	self.context.add_key(.left_ctrl, mods.ctrl())
-	self.context.add_key(.left_alt, mods.alt())
-	self.context.add_key(.left_super, mods.super_())
-
-	if imgui_key := key.imgui_key() {
-		self.context.add_key(imgui_key, action == .press || action == .repeat)
-	}
-}
-
-// new_frame sets up a new ImGui frame with delta time calculation.
-fn (mut self TerminalInspector) new_frame() ! {
-	now := i64(time.sys_mono_now())
-	delta_time := if previous := self.prev_time_ns {
-		f32(math.max(0.00001, f64(now - previous) / 1_000_000_000.0))
-	} else {
-		f32(1.0 / 60.0)
-	}
-	self.prev_time_ns = now
-	self.context.begin_frame(delta_time)
 }
 
 // -----------------------------------------------------------------------
@@ -1823,74 +1607,6 @@ pub fn ghostty_surface_complete_clipboard_request(mut surface Surface, str strin
 	surface.complete_clipboard_request(str, state, confirmed)
 }
 
-// ghostty_surface_inspector returns or creates the inspector for a surface.
-pub fn ghostty_surface_inspector(mut surface Surface) ?&TerminalInspector {
-	return surface.init_inspector() or {
-		log_err('error initializing inspector err=${err}')
-		return none
-	}
-}
-
-// ghostty_inspector_free frees the inspector for a surface.
-pub fn ghostty_inspector_free(mut surface Surface) {
-	surface.free_inspector()
-}
-
-// ghostty_inspector_set_size updates the inspector display size.
-pub fn ghostty_inspector_set_size(mut insp TerminalInspector, w u32, h u32) {
-	insp.update_size(w, h)
-}
-
-// ghostty_inspector_set_content_scale updates the inspector content scale.
-pub fn ghostty_inspector_set_content_scale(mut insp TerminalInspector, x f64, y f64) {
-	insp.update_content_scale(x, y)
-}
-
-// ghostty_inspector_mouse_button handles a mouse button event in the inspector.
-pub fn ghostty_inspector_mouse_button(mut insp TerminalInspector, action input.MouseButtonState, button input.MouseButton, mods int) {
-	insp.mouse_button_callback(
-		action,
-		button,
-		mods_from_int(mods),
-	)
-}
-
-// ghostty_inspector_mouse_pos updates the mouse position in the inspector.
-pub fn ghostty_inspector_mouse_pos(mut insp TerminalInspector, x f64, y f64) {
-	insp.cursor_pos_callback(x, y)
-}
-
-// ghostty_inspector_mouse_scroll handles a scroll event in the inspector.
-pub fn ghostty_inspector_mouse_scroll(mut insp TerminalInspector, x f64, y f64, scroll_mods int) {
-	insp.scroll_callback(
-		x,
-		y,
-		input.scroll_mods_from_int(u8(scroll_mods)),
-	)
-}
-
-// ghostty_inspector_key handles a key event in the inspector.
-pub fn ghostty_inspector_key(mut insp TerminalInspector, action input.KeyAction, key input.Key, c_mods int) {
-	insp.key_callback(
-		action,
-		key,
-		mods_from_int(c_mods),
-	) or {
-		log_err('error processing key event err=${err}')
-		return
-	}
-}
-
-// ghostty_inspector_text sends text to the inspector.
-pub fn ghostty_inspector_text(mut insp TerminalInspector, text string) {
-	insp.text_callback(text)
-}
-
-// ghostty_inspector_set_focus updates the inspector focus state.
-pub fn ghostty_inspector_set_focus(mut insp TerminalInspector, focused bool) {
-	insp.focus_callback(focused)
-}
-
 // ghostty_set_window_background_blur sets the window background blur on
 // macOS to the desired value. This uses an undocumented, non-public API
 // because this is what every terminal appears to use, including
@@ -1934,28 +1650,4 @@ pub fn ghostty_surface_quicklook_word(mut surface Surface, mut result CAPIText) 
 	pos := surface.get_cursor_pos() or { return false }
 	selection := core.quicklook_selection(pos.x, pos.y) or { return false }
 	return read_text_locked(mut surface, selection, mut result)
-}
-
-$if macos || ios {
-// ghostty_inspector_metal_init initializes the inspector Metal backend.
-pub fn ghostty_inspector_metal_init(mut insp TerminalInspector, device voidptr) bool {
-	return insp.init_metal(device)
-}
-
-// ghostty_inspector_metal_render renders the inspector using Metal.
-pub fn ghostty_inspector_metal_render(mut insp TerminalInspector, command_buffer voidptr, descriptor voidptr) {
-	insp.render_metal(command_buffer, descriptor) or {
-		log_err('error rendering inspector err=${err}')
-		return
-	}
-}
-
-// ghostty_inspector_metal_shutdown shuts down the inspector Metal backend.
-pub fn ghostty_inspector_metal_shutdown(mut insp TerminalInspector) {
-	if insp.metal_active {
-		insp.context.metal_shutdown()
-		insp.metal_active = false
-	}
-}
-
 }
