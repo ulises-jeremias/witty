@@ -292,6 +292,14 @@ jobs:
           Copy-Item -Recurse "$install/share/pkgconfig" "$vt/share"
           Compress-Archive -Path $install -DestinationPath "$env:RUNNER_TEMP/witty-windows-${{ matrix.arch }}.zip"
           Compress-Archive -Path $vt -DestinationPath "$env:RUNNER_TEMP/witty-vt-windows-${{ matrix.arch }}.zip"
+      - name: Launch the Windows terminal and verify the child shell
+        if: matrix.arch == 'x86_64'
+        run: |
+          mesa="$RUNNER_TEMP/witty-mesa.7z"
+          curl -fsSL --retry 3 https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -o "$mesa"
+          echo "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08  $mesa" | sha256sum -c -
+          7z x "$mesa" "-o$RUNNER_TEMP/witty-mesa" x64/opengl32.dll x64/libgallium_wgl.dll
+          python .github/scripts/windows-smoke.py
       - uses: actions/upload-artifact@v7
         with:
           name: witty-windows-${{ matrix.arch }}
