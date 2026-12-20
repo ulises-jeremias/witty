@@ -963,8 +963,10 @@ pub fn (mut a Atlas) deinit() {
 // May allocate to add a new rectangle into the internal list of rectangles.
 // This will not automatically enlarge the texture if it is full.
 pub fn (mut a Atlas) reserve(width u32, height u32) !AtlasRegion {
-	// x, y are populated within the best-index search below.
-	mut region := AtlasRegion{
+	// x, y are populated within the best-index search below. The literal names
+	// sprite_types: V's C backend resolves the alias in this module to vlib's
+	// os.font once a program also imports that module (as ui does).
+	mut region := sprite_types.AtlasRegion{
 		x:      0
 		y:      0
 		width:  width
@@ -1158,7 +1160,7 @@ pub fn (mut a Atlas) grow(size_new u32) ! {
 	//
 	// We skip the first border row of the old data, since we copy it in
 	// starting at y=1 in the new atlas.
-	a.set(AtlasRegion{
+	a.set(sprite_types.AtlasRegion{
 		x:      0 // don't bother skipping border so we can avoid strides
 		y:      1 // skip the first border row
 		width:  size_old
