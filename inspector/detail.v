@@ -1,14 +1,13 @@
 module inspector
 
-import cimgui
 import encoding.utf8.validate
 
 // Source: src/inspector/widgets/key.zig Event.render and its 1024-byte writers.
-pub fn (event &KeyEvent) render(context cimgui.Context) {
+pub fn (event &KeyEvent) render(mut context Gui) {
 	_ = context.begin_table('##event', 2, 0)
 	defer { context.end_table() }
 	if event.binding.len > 0 {
-		detail_row(context, 'Triggered Binding')
+		detail_row(mut context, 'Triggered Binding')
 		if context.begin_bindings_list('##bindings', uint(event.binding.len)) {
 			for action in event.binding {
 				_ = context.selectable(action.tag().str(), false)
@@ -16,36 +15,36 @@ pub fn (event &KeyEvent) render(context cimgui.Context) {
 			context.end_list_box()
 		}
 	}
-	detail_row(context, 'Encoding to Pty')
+	detail_row(mut context, 'Encoding to Pty')
 	if event.pty.len == 0 {
 		context.text_disabled('(no data)')
 	} else {
-		event.render_pty(context) or { context.text_disabled('(error rendering pty data)') }
+		event.render_pty(mut context) or { context.text_disabled('(error rendering pty data)') }
 	}
-	detail_row(context, 'Action')
+	detail_row(mut context, 'Action')
 	context.text(event.event.action.str())
-	detail_row(context, 'Key')
+	detail_row(mut context, 'Key')
 	context.text(event.event.key.str())
 	if !event.event.mods.empty() {
-		detail_row(context, 'Mods')
+		detail_row(mut context, 'Mods')
 		if event.event.mods.shift() { context.text('shift ') }
 		if event.event.mods.ctrl() { context.text('ctrl ') }
 		if event.event.mods.alt() { context.text('alt ') }
 		if event.event.mods.super_() { context.text('super ') }
 	}
 	if event.event.composing {
-		detail_row(context, 'Composing')
+		detail_row(mut context, 'Composing')
 		context.text('true')
 	}
-	detail_row(context, 'UTF-8')
+	detail_row(mut context, 'UTF-8')
 	if event.event.utf8.len == 0 {
 		context.text_disabled('(empty)')
 	} else {
-		event.render_utf8(context) or { context.text_disabled('(error rendering utf-8)') }
+		event.render_utf8(mut context) or { context.text_disabled('(error rendering utf-8)') }
 	}
 }
 
-fn detail_row(context cimgui.Context, label string) {
+fn detail_row(mut context Gui, label string) {
 	context.table_next_row()
 	context.table_set_column(0)
 	context.text(label)
@@ -69,7 +68,7 @@ fn (mut writer FixedDiagnosticWriter) write(text string) ! {
 	if count != text.len { return error('NoSpaceLeft') }
 }
 
-fn (event &KeyEvent) render_utf8(context cimgui.Context) ! {
+fn (event &KeyEvent) render_utf8(mut context Gui) ! {
 	mut writer := FixedDiagnosticWriter{
 		data: []u8{len: 1024}
 	}
@@ -81,10 +80,10 @@ fn (event &KeyEvent) render_utf8(context cimgui.Context) ! {
 		writer.write('(invalid utf-8)')!
 	}
 	writer.write('\x00')!
-	context.readonly_text('##utf8', mut writer.data[..writer.pos])
+	context.readonly_text('##utf8', writer.written_text())
 }
 
-fn (event &KeyEvent) render_pty(context cimgui.Context) ! {
+fn (event &KeyEvent) render_pty(mut context Gui) ! {
 	mut writer := FixedDiagnosticWriter{
 		data: []u8{len: 1024}
 	}
@@ -100,7 +99,7 @@ fn (event &KeyEvent) render_pty(context cimgui.Context) ! {
 		writer.write('0x${byte:X} ')!
 	}
 	writer.write('\x00')!
-	context.readonly_text('##pty', mut writer.data[..writer.pos])
+	context.readonly_text('##pty', writer.written_text())
 }
 
 fn (writer &FixedDiagnosticWriter) written_text() string {

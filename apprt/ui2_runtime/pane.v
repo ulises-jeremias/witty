@@ -21,6 +21,7 @@ mut:
 	matches      ?uint
 	selected     ?uint
 	readonly     bool
+	inspector    bool
 	progress     ?u8
 	scrollbar    terminal.Scrollbar
 	cursor PaneCursor

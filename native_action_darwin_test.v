@@ -49,7 +49,7 @@ fn test_native_dispatch_title_guard_and_source_acknowledgement() {
 		data: apprt.SetTitle{ title: 'unavailable surface' }
 	})
 	for kind in [apprt.ActionKey.set_title, .toggle_fullscreen, .initial_size, .cell_size,
-		.equalize_splits, .inspector, .render_inspector, .desktop_notification, .pwd,
+		.equalize_splits, .desktop_notification, .pwd,
 		.float_window, .secure_input, .mouse_shape, .mouse_visibility, .mouse_over_link,
 		.reset_window_size, .renderer_health, .toggle_command_palette, .toggle_maximize,
 		.toggle_background_opacity, .key_sequence, .key_table, .progress_report,

@@ -20,10 +20,6 @@ fn main() {
 	} }
 	for step in cfg.steps {
 		path := match step {
-			'cimgui' { driver.build_cimgui(cxx) or {
-				eprintln(err)
-				exit(1)
-			} }
 			'zlib' {
 				driver.build_zlib(cc) or {
 					eprintln(err)

@@ -1463,6 +1463,7 @@ import internal_hash
 import internal_os
 import terminal
 import inspector as inspectorpkg
+import ui
 import global_state
 import highlight
 import renderer as rendererpkg
@@ -2671,8 +2672,11 @@ pub fn (mut self Surface) activate_inspector() ! {
 	if self.inspector != none {
 		return
 	}
-	mut inspector_value := Inspector.init()!
-	mut insp := &inspector_value
+	// Allocated explicitly: the surface keeps this pointer beyond the call.
+	mut insp := &Inspector{}
+	unsafe {
+		*insp = Inspector.init()!
+	}
 	self.inspector = insp
 
 	// Put the inspector onto the render state
@@ -2703,15 +2707,12 @@ pub fn (mut self Surface) deactivate_inspector() {
 	self.inspector = none
 }
 
-// render_inspector draws the inspector into the active Dear ImGui context.
-// Windowed runtimes can call this directly. Embedded runtimes reach the same
-// implementation through the C bridge. Mirrors the state projection and
-// locking performed by Ghostty's inspector widget.
-pub fn (mut self Surface) render_inspector(context_handle voidptr) {
-	if isnil(context_handle) {
-		return
-	}
-	mut insp := self.inspector or { return }
+// inspector_view builds the inspector's ui elements inside frame, or none
+// while the inspector is inactive. Every control id starts with id_prefix.
+// Mirrors the state projection and locking performed by Ghostty's inspector
+// widget.
+pub fn (mut self Surface) inspector_view(id_prefix string, frame ui.Rect) ?ui.Element {
+	mut insp := self.inspector or { return none }
 	self.renderer_state.mutex.lock()
 
 	mut hover_grid_x := u32(0)
@@ -2739,7 +2740,7 @@ pub fn (mut self Surface) render_inspector(context_handle voidptr) {
 	}
 	grid := self.size.grid()
 	mut term := self.renderer_state.terminal_
-	insp.render(context_handle, inspectorpkg.SurfaceInfo{
+	element := insp.view(id_prefix, frame, inspectorpkg.SurfaceInfo{
 		screen_width:     self.size.screen.width
 		screen_height:    self.size.screen.height
 		grid_columns:     grid.columns
@@ -2763,7 +2764,21 @@ pub fn (mut self Surface) render_inspector(context_handle voidptr) {
 		left_click_ypos:  self.mouse.left_click_ypos
 	}, mut term)
 	self.renderer_state.mutex.unlock()
-	self.queue_render() or {}
+	return element
+}
+
+// inspector_control delivers a control id from inspector_view to the inspector.
+// It reports whether the id belonged to the inspector; the terminal is redrawn
+// then, since the inspector's renderer overlays may have changed.
+pub fn (mut self Surface) inspector_control(id string) bool {
+	mut insp := self.inspector or { return false }
+	self.renderer_state.mutex.lock()
+	handled := insp.handle_control(id)
+	self.renderer_state.mutex.unlock()
+	if handled {
+		self.queue_render() or {}
+	}
+	return handled
 }
 
 // update_config updates the surface configuration at runtime.

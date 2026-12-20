@@ -167,6 +167,16 @@ fn (mut app App) pane_action(mut pane Pane, event apprt.RuntimeAction) !bool {
 			}
 		}
 		.present_terminal { app.focus_pane_id(pane.id) }
+		.inspector {
+			if data is apprt.InspectorAction {
+				app.set_inspector(mut pane, match data {
+					.toggle { !pane.inspector }
+					.show { true }
+					.hide { false }
+				})!
+			}
+		}
+		.render_inspector {}
 		.start_search {
 			if data is apprt.StartSearch {
 				pane.query = data.needle.clone()
@@ -217,4 +227,18 @@ fn (mut app App) pane_action(mut pane Pane, event apprt.RuntimeAction) !bool {
 		else { return false }
 	}
 	return true
+}
+
+// set_inspector shows or hides the pane's terminal inspector beneath its
+// terminal, starting or stopping the core's inspection data collection.
+fn (mut app App) set_inspector(mut pane Pane, show bool) ! {
+	if show == pane.inspector {
+		return
+	}
+	if show {
+		pane.surface.activate_inspector()!
+	} else {
+		pane.surface.deactivate_inspector()
+	}
+	pane.inspector = show
 }

@@ -9,11 +9,9 @@ import sprite_types
 // Translated from ghostty/src/font/embedded.zig. V's `$embed_file` provides
 // the same compile-time resource embedding used by Zig's `@embedFile`.
 
-// The inspector uses the static regular JetBrains Mono face.
-pub const embedded_regular = $embed_file('@VMODROOT/font/res/JetBrainsMono-Regular.ttf').to_bytes()
-
 // Keep test fixtures out of application startup.
 $if test {
+	pub const embedded_regular = $embed_file('@VMODROOT/font/res/JetBrainsMono-Regular.ttf').to_bytes()
 	pub const embedded_bold = $embed_file('@VMODROOT/font/res/JetBrainsMono-Bold.ttf').to_bytes()
 	pub const embedded_italic = $embed_file('@VMODROOT/font/res/JetBrainsMono-Italic.ttf').to_bytes()
 	pub const embedded_bold_italic = $embed_file('@VMODROOT/font/res/JetBrainsMono-BoldItalic.ttf').to_bytes()

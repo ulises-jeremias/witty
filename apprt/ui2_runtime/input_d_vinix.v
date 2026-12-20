@@ -25,7 +25,8 @@ fn vinix_key(text string, normalized string) bool {
 			}
 		}
 	}
-	if app.dialog != none || app.palette || app.context_menu != none || ui.focused_id() == 'find-query' {
+	if app.dialog != none || app.palette || app.context_menu != none || ui.focused_id() == 'find-query'
+		|| ui.focused_id().starts_with('insp-') {
 		return false
 	}
 	if event := vinix_key_event(text, normalized) {
