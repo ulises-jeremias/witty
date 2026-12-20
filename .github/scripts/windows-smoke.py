@@ -45,6 +45,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temp:
         try:
             status = app.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            app.terminate()
+            # The child shell can keep the extracted bin directory open.
+            subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"],
+                           check=True, timeout=15)
         else:
             raise RuntimeError(f"Default terminal closed during startup ({status})")
