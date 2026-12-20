@@ -59,7 +59,7 @@ make vinix
 
 The default target is `aarch64-vinix`. Use `VINIX_TARGET=x86_64-vinix` with the matching toolchain for x86-64. Vinix defaults to `ReleaseSmall` so the executable embeds its fonts and Unicode tables. The build verifies that it is a static ELF and installs it at `v-out/<target>/bin/witty`.
 
-Vinix hosts the UI2 window and reads software-rendered terminal panes from shared memory. Register the executable with the compositor as a standalone hosted UI2 client with keyboard, pointer and polling enabled. The compositor passes `VINIX_REQUEST_FD` and `VINIX_RESPONSE_FD` to the process. Clipboard text stays within each Witty process. Custom shaders and terminal images require a GPU renderer.
+Vinix hosts the UI window and reads software-rendered terminal panes from shared memory. Register the executable with the compositor as a standalone hosted UI client with keyboard, pointer and polling enabled. The compositor passes `VINIX_REQUEST_FD` and `VINIX_RESPONSE_FD` to the process. Clipboard text stays within each Witty process. Custom shaders and terminal images require a GPU renderer.
 
 ## Capturing the terminal
 

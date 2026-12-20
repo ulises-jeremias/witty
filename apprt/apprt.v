@@ -11,7 +11,7 @@ import log
 // getting user input (mouse/keyboard), etc.
 //
 // This enables compile-time interfaces to be built to swap out the underlying
-// application runtime. For example: UI2, macOS Cocoa, or a browser.
+// application runtime. For example: UI, macOS Cocoa, or a browser.
 //
 // The goal is to have different implementations share as much of the core
 // logic as possible, and to only reach out to platform-specific implementation

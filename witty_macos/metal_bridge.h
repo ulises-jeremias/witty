@@ -1,7 +1,7 @@
 #ifndef WITTY_METAL_BRIDGE_H
 #define WITTY_METAL_BRIDGE_H
 #pragma once
-#ifndef WITTY_UI2_USES_VLIB_OBJC_BRIDGE
+#ifndef WITTY_UI_USES_VLIB_OBJC_BRIDGE
 #include <objc_bridge.h>
 #endif
 #if !defined(V3CACHE_NATIVE_INTERFACE) || defined(V3CACHE_NATIVE_OWNER)

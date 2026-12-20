@@ -54,9 +54,9 @@ $if renderer_metal ?|| ( ( macos || ios ) && !renderer_opengl ?) {
 		}
 		has_custom_shaders := shaders.post_pipelines.len > 0
 		mut frame_count := metal_swap_chain_count
-		$if macos && app_runtime_ui2 ? {
+		$if macos && app_runtime_ui ? {
 			// The window waits for its compositor before a pane is redrawn.
-			if opts.metal_shares_gg && C.witty_gg_ui2_tracks_frames() {
+			if opts.metal_shares_gg && C.witty_gg_ui_tracks_frames() {
 				frame_count = 1
 			}
 		}
@@ -80,7 +80,7 @@ $if renderer_metal ?|| ( ( macos || ios ) && !renderer_opengl ?) {
 
 		mut display_link := unsafe { &DisplayLink(nil) }
 		$if macos {
-			// UI2 schedules its own window draws on the main thread.
+			// UI schedules its own window draws on the main thread.
 			if opts.config.vsync && !opts.metal_shares_gg {
 				display_link = macos.CVDisplayLink.create_with_active_cg_displays() or {
 					for mut frame in frames {

@@ -1,4 +1,4 @@
-module ui2_runtime
+module ui_runtime
 
 $if (linux || windows) && !vinix ? {
 	import apprt
@@ -30,7 +30,7 @@ $if (linux || windows) && !vinix ? {
 
 	fn restore_ui_state() {
 		$if linux {
-			renderer.restore_ui2_opengl_state()
+			renderer.restore_ui_opengl_state()
 		} $else {
 			gfx.reset_state_cache()
 		}

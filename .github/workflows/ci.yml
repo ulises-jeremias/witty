@@ -51,7 +51,7 @@ jobs:
       - name: Install UI
         run: bash .github/scripts/install-ui.sh
       - name: Check
-        run: v -b c -path "$PWD|$PWD/.witty-build/ui-modules|@vlib|@vmodules" -d app_runtime_ui2 -d ui_custom_rendering -check .
+        run: v -b c -path "$PWD|$PWD/.witty-build/ui-modules|@vlib|@vmodules" -d app_runtime_ui -d ui_custom_rendering -check .
       - name: Build
         # The arm64 app, as released. The standalone XCFramework
         # is skipped: its iOS slices need a V whose iOS C output compiles.
@@ -70,7 +70,7 @@ jobs:
           lipo -info "$exe"
           test "$(lipo -archs "$exe")" = arm64
           "$exe" --version | tee "$RUNNER_TEMP/witty-version"
-          grep -E 'app runtime +: ui2$' "$RUNNER_TEMP/witty-version"
+          grep -E 'app runtime +: ui$' "$RUNNER_TEMP/witty-version"
           libraries=$(otool -arch all -L "$exe")
           if [[ "$libraries" == *libgc* ]]; then
             printf '%s\n' "$libraries"
@@ -153,7 +153,7 @@ jobs:
           test -z "$(find "$RUNNER_TEMP/witty" -iname '*ghostty*' -print -quit)"
           exe="$RUNNER_TEMP/witty/bin/witty"
           "$exe" --version | tee "$RUNNER_TEMP/witty-version"
-          grep -E 'app runtime +: ui2$' "$RUNNER_TEMP/witty-version"
+          grep -E 'app runtime +: ui$' "$RUNNER_TEMP/witty-version"
           if [[ -n "$RELEASE_TAG" ]]; then
             # Released binaries are built with -prod (ReleaseFast) and stripped.
             grep -E 'build mode +: ReleaseFast$' "$RUNNER_TEMP/witty-version"
@@ -249,7 +249,7 @@ jobs:
         shell: bash
         run: |
           root=$(cygpath -am "$PWD")
-          v -b c -path "$root|$root/.witty-build/ui-modules|@vlib|@vmodules" -d managed_native -d app_runtime_ui2 -d ui_custom_rendering -check .
+          v -b c -path "$root|$root/.witty-build/ui-modules|@vlib|@vmodules" -d managed_native -d app_runtime_ui -d ui_custom_rendering -check .
       - name: Build Witty and libwitty-vt
         run: bash .github/scripts/ci-build.sh install
       - name: Verify installed executable and library
@@ -265,7 +265,7 @@ jobs:
             objdump -p "$exe" | grep 'DLL Name' || true
             exit "$status"
           fi
-          grep -E 'app runtime +: ui2$' "$RUNNER_TEMP/witty-version"
+          grep -E 'app runtime +: ui$' "$RUNNER_TEMP/witty-version"
           test -f "$RUNNER_TEMP/witty/lib/libwitty-vt.dll"
           if [[ -n "$RELEASE_TAG" ]]; then
             # Released binaries are built with -prod (ReleaseFast) and stripped:

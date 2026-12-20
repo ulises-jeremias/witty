@@ -1,5 +1,5 @@
 @[has_globals]
-module ui2_runtime
+module ui_runtime
 
 import apprt
 import buildcfg
@@ -62,7 +62,7 @@ pub fn run(mut terminal core.App, path string, delay f64) ! {
 	}
 	run_window(mut app)
 	if err := app.failure { return err }
-	if !app.started { return error('UI2 could not open a terminal window') }
+	if !app.started { return error('UI could not open a terminal window') }
 	if path != '' && !app.capture_complete {
 		return error('terminal closed before screenshot')
 	}

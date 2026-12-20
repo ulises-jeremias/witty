@@ -165,8 +165,10 @@ pub fn init_config(root string, args []string) !Config {
 		target = Target{...target, minimum: if target.os == 'macos' { '13.0' } else { '17.0' }}
 	}
 	desktop := target.os in ['linux', 'macos', 'windows', 'vinix']
-	runtime := options['app-runtime'] or { if desktop { 'ui2' } else { 'none' } }
-	if runtime !in ['ui2', 'none'] || (runtime == 'ui2' && !desktop) {
+	mut runtime := options['app-runtime'] or { if desktop { 'ui' } else { 'none' } }
+	// The runtime was called UI2 before the ui library's rename.
+	if runtime == 'ui2' { runtime = 'ui' }
+	if runtime !in ['ui', 'none'] || (runtime == 'ui' && !desktop) {
 		return error('invalid app-runtime for ${target.os}')
 	}
 	default_renderer := if target.os == 'vinix' { 'software' } else if target.arch == 'wasm32' { 'webgl' } else if target.darwin() { 'metal' } else { 'opengl' }
@@ -174,8 +176,8 @@ pub fn init_config(root string, args []string) !Config {
 	if renderer !in ['metal', 'opengl', 'webgl'] && !(renderer == 'software' && target.os == 'vinix') {
 		return error('invalid renderer')
 	}
-	if (runtime == 'ui2' || target.os == 'vinix') && renderer != default_renderer {
-		return error('UI2 on ${target.os} requires the ${default_renderer} renderer')
+	if (runtime == 'ui' || target.os == 'vinix') && renderer != default_renderer {
+		return error('UI on ${target.os} requires the ${default_renderer} renderer')
 	}
 	font_backend := options['font-backend'] or { if target.arch == 'wasm32' { 'web_canvas' } else if target.darwin() { 'coretext' } else { 'fontconfig_freetype' } }
 	if font_backend !in ['freetype', 'fontconfig_freetype', 'coretext', 'coretext_freetype',
@@ -186,10 +188,10 @@ pub fn init_config(root string, args []string) !Config {
 	other := emit_bench || emit_test || emit_help
 	pandoc := os.find_abs_path_of_executable('pandoc') or { '' }
 	xcframework := option_bool(options, 'emit-xcframework', host_target().darwin() && target.os == 'macos' && runtime == 'none' && !other)!
-	macos_app := target.os == 'macos' && host_target().darwin() && runtime == 'ui2' && !other
+	macos_app := target.os == 'macos' && host_target().darwin() && runtime == 'ui' && !other
 	emit_macos_app := option_bool(options, 'emit-macos-app', macos_app)!
-	if emit_macos_app && runtime != 'ui2' {
-		return error('the macOS app requires the UI2 runtime')
+	if emit_macos_app && runtime != 'ui' {
+		return error('the macOS app requires the UI runtime')
 	}
 	version := options['version-string'] or { detect_version(root, '1.3.0')! }
 	semver.from(version)!

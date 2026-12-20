@@ -1,5 +1,5 @@
-#ifndef WITTY_UI2_X11_WINDOW_H
-#define WITTY_UI2_X11_WINDOW_H
+#ifndef WITTY_UI_X11_WINDOW_H
+#define WITTY_UI_X11_WINDOW_H
 
 #include <unistd.h>
 #include <X11/Xlib.h>
@@ -7,7 +7,7 @@
 #include <X11/Xutil.h>
 #include "sokol_app.h"
 
-static inline void witty_ui2_x11_identify(const char *class_name) {
+static inline void witty_ui_x11_identify(const char *class_name) {
     Display *display = (Display *)sapp_x11_get_display();
     Window window = (Window)sapp_x11_get_window();
     if (!display || !window) return;
@@ -21,7 +21,7 @@ static inline void witty_ui2_x11_identify(const char *class_name) {
     XFlush(display);
 }
 
-static inline bool witty_ui2_x11_resize(unsigned int width, unsigned int height) {
+static inline bool witty_ui_x11_resize(unsigned int width, unsigned int height) {
     Display *display = (Display *)sapp_x11_get_display();
     Window window = (Window)sapp_x11_get_window();
     if (!display || !window) return false;

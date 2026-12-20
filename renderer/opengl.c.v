@@ -128,7 +128,7 @@ $if !vinix ? && (renderer_opengl ? || (!renderer_metal ? && !macos && !ios)) {
 	// surface_init is called immediately after the runtime creates and makes its
 	// OpenGL context current.
 	pub fn OpenGLAPI.surface_init() ! {
-		$if app_runtime_ui2 ?|| (linux && !app_runtime_none ?) {
+		$if app_runtime_ui ?|| (linux && !app_runtime_none ?) {
 			prepare_opengl_context(unsafe { nil })!
 		}
 		// The source embedded runtime intentionally does not prepare a context.
@@ -140,7 +140,7 @@ $if !vinix ? && (renderer_opengl ? || (!renderer_metal ? && !macos && !ios)) {
 		_ = self
 	}
 
-	// thread_enter is a renderer-thread lifecycle hook. UI2 performs OpenGL work
+	// thread_enter is a renderer-thread lifecycle hook. UI performs OpenGL work
 	// on the main thread, so there is no context work here.
 	pub fn (self &OpenGLAPI) thread_enter() ! {
 		_ = self
@@ -155,7 +155,7 @@ $if !vinix ? && (renderer_opengl ? || (!renderer_metal ? && !macos && !ios)) {
 	// display_realized reloads the bindings when the runtime recreates a surface.
 	pub fn (self &OpenGLAPI) display_realized() {
 		_ = self
-		$if app_runtime_ui2 ?|| (linux && !app_runtime_none ?) {
+		$if app_runtime_ui ?|| (linux && !app_runtime_none ?) {
 			prepare_opengl_context(unsafe { nil }) or {
 				log.warn('error preparing GL context in display_realized: ${err}')
 			}
@@ -229,7 +229,7 @@ $if !vinix ? && (renderer_opengl ? || (!renderer_metal ? && !macos && !ios)) {
 				self.texture_target = output
 			}
 			// Creating a target binds both framebuffer targets. Restore the read
-			// attachment before copying its already encoded sRGB bytes for UI2.
+			// attachment before copying its already encoded sRGB bytes for UI.
 			read := opengl.Framebuffer{ id: target.fbo }.bind(.read)!
 			defer { read.unbind() }
 			draw := opengl.Framebuffer{ id: output.fbo }.bind(.draw)!
