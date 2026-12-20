@@ -241,6 +241,10 @@ jobs:
         run: bash .github/scripts/install-v.sh
       - name: Install UI
         run: bash .github/scripts/install-ui.sh
+      - name: Check that glslang's SpvBuilder header compiles on its own
+        run: |
+          "$CXX" --target=${{ matrix.arch }}-w64-windows-gnu -std=c++17 -fsyntax-only \
+            -Ithirdparty/glslang -Ithirdparty/glslang/override -x c++ - <<< '#include "SPIRV/SpvBuilder.h"'
       - name: Check Windows frontend
         shell: bash
         run: |
