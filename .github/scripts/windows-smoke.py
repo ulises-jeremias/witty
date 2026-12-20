@@ -22,6 +22,23 @@ with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temp:
         shutil.copy(root.parent / "witty-mesa/x64" / dll, exe.parent)
     env = dict(os.environ, GALLIUM_DRIVER="llvmpipe")
     env.pop("SHELL", None)
+    work = root / "shell directory"
+    work.mkdir()
+    (work / "probe.cmd").write_text("@echo ready>started.txt\n", encoding="ascii")
+    image = root / "terminal.png"
+    result = subprocess.run(
+        [exe, f"--screenshot={image}", f"--working-directory={work}",
+         "-e", env["COMSPEC"], "/d", "/k", "probe.cmd"],
+        cwd=root, env=env, capture_output=True, timeout=45,
+    )
+    if result.returncode:
+        print(result.stderr.decode(errors="replace"))
+        result.check_returncode()
+    if (work / "started.txt").read_bytes().strip() != b"ready":
+        raise RuntimeError("Shell did not start in the requested working directory")
+    if not image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError("Witty did not render a terminal screenshot")
+
     # Explorer starts the GUI without arguments or an attached console.
     with subprocess.Popen([exe], cwd=exe.parent, env=env,
                           creationflags=subprocess.DETACHED_PROCESS) as app:
@@ -31,17 +48,3 @@ with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temp:
             app.terminate()
         else:
             raise RuntimeError(f"Default terminal closed during startup ({status})")
-
-    work = root / "shell directory"
-    work.mkdir()
-    (work / "probe.cmd").write_text("@echo ready>started.txt\n", encoding="ascii")
-    image = root / "terminal.png"
-    subprocess.run(
-        [exe, f"--screenshot={image}", f"--working-directory={work}",
-         "-e", env["COMSPEC"], "/d", "/k", "probe.cmd"],
-        cwd=root, env=env, check=True, timeout=45,
-    )
-    if (work / "started.txt").read_bytes().strip() != b"ready":
-        raise RuntimeError("Shell did not start in the requested working directory")
-    if not image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
-        raise RuntimeError("Witty did not render a terminal screenshot")
