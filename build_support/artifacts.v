@@ -68,7 +68,14 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 		if d.cfg.steps == ['fastc'] { args << ['-show-timings', '-stats'] }
 	}
 	if !d.tinycc(backend) {
-		args << ['-cc', if d.cfg.target.wasm() { os.getenv_opt('EMCC') or { 'emcc' } } else { d.cfg.target_tool('CC', 'clang') }]
+		cc := if d.cfg.target.wasm() { os.getenv_opt('EMCC') or { 'emcc' } } else { d.cfg.target_tool('CC', 'clang') }
+		args << ['-cc', cc]
+		// Clang and GCC reject pointer aliases V emits for some C bindings.
+		// Keep the warning visible, without passing GCC flags to TinyCC or MSVC.
+		driver := os.file_name(cc).to_lower().all_before('.')
+		if driver !in ['cl', 'clang-cl', 'msvc', 'tcc', 'tinycc'] {
+			args << ['-cflags', '-Wno-error=incompatible-pointer-types']
+		}
 	} else {
 		// Twelve smaller TinyCC units instead of six: FastC keeps the objects of unchanged
 		// units, so an edit recompiles one small unit.
@@ -104,9 +111,6 @@ fn (d Driver) v_backend_arguments(artifact Artifact, deps NativeDeps, backend st
 	}
 	if !d.cfg.target.wasm() {
 		args << ['-os', if d.cfg.target.os == 'vinix' { 'linux' } else { d.cfg.target.os }]
-		// Recent Clang versions (LLVM MinGW, Vinix) reject the pointer aliases V
-		// emits for existing C bindings such as FreeType, Fontconfig and Win32 DWORDs.
-		args << ['-cflags', '-Wno-error=incompatible-pointer-types']
 	}
 	if d.cfg.target.os == 'vinix' {
 		args << ['-d', 'vinix', '-d', 'use_bundled_libgc']
