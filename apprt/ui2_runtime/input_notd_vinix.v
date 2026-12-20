@@ -97,6 +97,8 @@ fn window_event(event &gg.Event) bool {
 	}
 	if app.dialog != none || app.palette || app.context_menu != none { return false }
 	if event.typ in [.key_down, .key_up, .char] {
+		// An inspector text field keeps its keys.
+		if ui.focused_id().starts_with('insp-') { return false }
 		if current := app.active_pane() {
 			if current.search && ui.focused_id() == 'find-query' {
 				if event.typ == .key_down && event.key_code == .escape {

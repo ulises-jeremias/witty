@@ -1,25 +1,5 @@
 module input
 
-import cimgui
-
-fn mapped_imgui_key(key Key) cimgui.Key {
-	return key.imgui_key() or { panic('expected mapped ImGui key') }
-}
-
-fn test_imgui_key_mapping() {
-	assert mapped_imgui_key(.key_a) == cimgui.Key.key_a
-	assert mapped_imgui_key(.digit_0) == cimgui.Key.key_0
-	assert mapped_imgui_key(.quote) == cimgui.Key.apostrophe
-	assert mapped_imgui_key(.arrow_up) == cimgui.Key.up_arrow
-	assert mapped_imgui_key(.numpad_up) == cimgui.Key.up_arrow
-	assert mapped_imgui_key(.numpad_page_down) == cimgui.Key.page_up
-	assert mapped_imgui_key(.numpad_begin) == cimgui.Key.tab
-	assert mapped_imgui_key(.meta_right) == cimgui.Key.right_super
-	assert mapped_imgui_key(.f12) == cimgui.Key.f12
-	assert Key.f13.imgui_key() == none
-	assert Key.unidentified.imgui_key() == none
-}
-
 // Tests translated from ghostty src/input/key.zig.
 
 // test "ctrlOrSuper"

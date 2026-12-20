@@ -1,21 +1,13 @@
 module inspector
 
-import cimgui
-import buildcfg
-import font
 import input
 import renderer
 import terminal
+import math
+import ui
 import encoding.utf8.validate
 
 const max_key_events = 50
-
-// setup configures the current inspector ImGui context. Runtime-owned context
-// creation and backend initialization happen outside this function, matching
-// Ghostty's Inspector.setup boundary.
-pub fn setup(context cimgui.Context) {
-	context.inspector_setup(font.embedded_regular)
-}
 
 // KeyEvent is one keyboard event captured by the terminal inspector. It owns
 // the cloned UTF-8, binding, and PTY data stored in its fields.
@@ -99,14 +91,44 @@ pub struct Inspector {
 pub mut:
 	// This must remain the first field: renderer.RenderState treats its opaque
 	// inspector pointer as this cycle-breaking bridge prefix.
-	renderer_bridge  renderer.InspectorOverlayBridge
-	key_events       []KeyEvent
-	mouse            InspectorMouse
-	terminal_info    TerminalInfo
-	vt_stream        VTStream
-	renderer         RendererInfo
+	renderer_bridge renderer.InspectorOverlayBridge
+	key_events      []KeyEvent
+	mouse           InspectorMouse
+	terminal_info   TerminalInfo
+	vt_stream       VTStream
+	renderer        RendererInfo
+	// show_demo_window is kept for API compatibility; the ui-based inspector
+	// has no Dear ImGui demo window.
 	show_demo_window bool = true
+mut:
+	gui        Gui
+	id_prefix  string
+	active_tab InspectorTab
 }
+
+// InspectorTab is one of the inspector panels; they replace the former ImGui
+// windows and are shown one at a time.
+enum InspectorTab {
+	terminal
+	surface
+	keyboard
+	termio
+	renderer
+}
+
+fn (tab InspectorTab) title() string {
+	return match tab {
+		.terminal { 'Terminal' }
+		.surface { 'Surface' }
+		.keyboard { 'Keyboard' }
+		.termio { 'Terminal IO' }
+		.renderer { 'Renderer' }
+	}
+}
+
+const inspector_tabs = [InspectorTab.terminal, .surface, .keyboard, .termio, .renderer]
+const inspector_tab_bar_h = 32.0
+const inspector_body_pad = 10.0
 
 pub struct InspectorMouse {
 pub mut:
@@ -234,54 +256,83 @@ pub fn (mut self Inspector) record_key_event(event KeyEvent) bool {
 	return true
 }
 
-// render draws the inspector UI into the active Dear ImGui frame. The context
-// handle is passed across the apprt/core boundary to avoid reversing their
-// dependency direction.
-pub fn (mut self Inspector) render(context_handle voidptr, surface_info SurfaceInfo, mut term terminal.Terminal) {
-	if isnil(context_handle) {
-		return
+// view builds one frame of the inspector inside frame (absolute window
+// coordinates). Every control id it emits starts with id_prefix.
+pub fn (mut self Inspector) view(id_prefix string, frame ui.Rect, surface_info SurfaceInfo, mut term terminal.Terminal) ui.Element {
+	self.id_prefix = id_prefix
+	mut tabs := []ui.Element{cap: inspector_tabs.len}
+	mut x := 6.0
+	for tab in inspector_tabs {
+		title := tab.title()
+		width := gui_measure(title) + 24
+		active := tab == self.active_tab
+		tabs << ui.button('${id_prefix}tab/${tab}', title, ui.rect(x, 5, width, 24), ui.BoxStyle{
+			bg:     if active { gui_selected_bg } else { gui_control_bg }
+			radius: 4
+		}, ui.TextStyle{
+			...gui_text_style
+			bold: active
+		})
+		x += width + 4
 	}
-	context := cimgui.Context{
-		handle: context_handle
+	body_frame := ui.rect(0, inspector_tab_bar_h, frame.width, math.max(1, frame.height - inspector_tab_bar_h))
+	content_w := math.max(1, body_frame.width - 2 * inspector_body_pad - gui_child_scrollbar_w)
+	self.gui.begin_frame('${id_prefix}p/${self.active_tab}/', content_w)
+	match self.active_tab {
+		.terminal {
+			self.terminal_info.draw(mut self.gui, true, mut term)
+		}
+		.surface {
+			draw_surface_info(mut self.gui, true, surface_info)
+		}
+		.keyboard {
+			self.draw_key_stream(mut self.gui, true)
+		}
+		.termio {
+			self.vt_stream.draw(mut self.gui, term.colors.palette.current)
+		}
+		.renderer {
+			self.renderer.draw(mut self.gui, true)
+		}
 	}
-	first_render := create_main_dockspace(context)
+	elements, content_h := self.gui.end_frame()
+	return ui.view('${id_prefix}root', frame, ui.BoxStyle{ bg: gui_bg }, [
+		ui.view('${id_prefix}tabs', ui.rect(0, 0, frame.width, inspector_tab_bar_h), ui.BoxStyle{
+			bg: gui_child_bg
+		}, tabs),
+		ui.scroll('${id_prefix}body/${self.active_tab}', body_frame, gui_bg, [
+			ui.view('', ui.rect(inspector_body_pad, inspector_body_pad, content_w, content_h +
+				inspector_body_pad), gui_transparent_box, elements),
+		]),
+	])
+}
 
-	open_terminal := context.begin_window('Terminal')
-	self.terminal_info.draw(context, open_terminal, mut term)
-	context.end_window()
-
-	open_surface := context.begin_window('Surface')
-	draw_surface_info(context, open_surface, surface_info)
-	context.end_window()
-
-	open := context.begin_window('Keyboard')
-	self.draw_key_stream(context, open)
-	context.end_window()
-
-	open_termio := context.begin_window('Terminal IO')
-	if open_termio {
-		self.vt_stream.draw(context, term.colors.palette.current)
+// handle_control consumes a control id from a previous view(): returns false
+// for ids that do not start with this inspector's id prefix.
+pub fn (mut self Inspector) handle_control(id string) bool {
+	if self.id_prefix.len == 0 || !id.starts_with(self.id_prefix) {
+		return false
 	}
-	context.end_window()
-
-	open_renderer := context.begin_window('Renderer')
-	self.renderer.draw(context, open_renderer)
-	context.end_window()
-
-	if buildcfg.slow_runtime_safety && self.show_demo_window {
-		self.show_demo_window = context.show_demo_window(self.show_demo_window)
+	rest := id[self.id_prefix.len..]
+	if rest.starts_with('tab/') {
+		name := rest['tab/'.len..]
+		for tab in inspector_tabs {
+			if tab.str() == name {
+				self.active_tab = tab
+			}
+		}
+		return true
 	}
-
-	if first_render {
-		// Ghostty focuses the terminal panel when the complete dockspace is first
-		// built. Keeping that exact target also preserves focus when the remaining
-		// panels are drawn later in this frame.
-		context.set_window_focus('Terminal')
+	if self.gui.is_field(id) {
+		self.gui.set_field_text(id, ui.text(id))
+	} else {
+		self.gui.click(id)
 	}
+	return true
 }
 
 // draw renders the source renderer-info widget.
-pub fn (mut self RendererInfo) draw(context cimgui.Context, open bool) {
+pub fn (mut self RendererInfo) draw(mut context Gui, open bool) {
 	if !open {
 		return
 	}
@@ -295,14 +346,14 @@ pub fn (mut self RendererInfo) draw(context cimgui.Context, open bool) {
 	mut hyperlinks := self.features.contains(.highlight_hyperlinks)
 	_, hyperlinks = context.checkbox('Overlay Hyperlinks', hyperlinks)
 	context.same_line()
-	help_marker(context, 'When enabled, highlights OSC8 hyperlinks.')
+	help_marker(mut context, 'When enabled, highlights OSC8 hyperlinks.')
 	self.set_feature(.highlight_hyperlinks, hyperlinks)
 
 	context.separator_text('Semantic Prompts')
 	mut semantic_prompts := self.features.contains(.semantic_prompts)
 	_, semantic_prompts = context.checkbox('Overlay Semantic Prompts', semantic_prompts)
 	context.same_line()
-	help_marker(context, 'When enabled, highlights OSC 133 semantic prompts.')
+	help_marker(mut context, 'When enabled, highlights OSC 133 semantic prompts.')
 	self.set_feature(.semantic_prompts, semantic_prompts)
 
 	context.indent()
@@ -312,7 +363,7 @@ pub fn (mut self RendererInfo) draw(context cimgui.Context, open bool) {
 	context.text_disabled('Colors:')
 
 	prompt_rgb := renderer.OverlayColor.semantic_prompt.rgb()
-	_ = context.color_button('##prompt_color', cimgui.Color{
+	_ = context.color_button('##prompt_color', Color{
 		r: f32(prompt_rgb.r) / 255.0
 		g: f32(prompt_rgb.g) / 255.0
 		b: f32(prompt_rgb.b) / 255.0
@@ -321,7 +372,7 @@ pub fn (mut self RendererInfo) draw(context cimgui.Context, open bool) {
 	context.text('Prompt')
 
 	input_rgb := renderer.OverlayColor.semantic_input.rgb()
-	_ = context.color_button('##input_color', cimgui.Color{
+	_ = context.color_button('##input_color', Color{
 		r: f32(input_rgb.r) / 255.0
 		g: f32(input_rgb.g) / 255.0
 		b: f32(input_rgb.b) / 255.0
@@ -330,7 +381,7 @@ pub fn (mut self RendererInfo) draw(context cimgui.Context, open bool) {
 	context.text('Input')
 }
 
-fn draw_surface_info(context cimgui.Context, open bool, info SurfaceInfo) {
+fn draw_surface_info(mut context Gui, open bool, info SurfaceInfo) {
 	if !open {
 		return
 	}
@@ -339,41 +390,41 @@ fn draw_surface_info(context cimgui.Context, open bool, info SurfaceInfo) {
 	}
 
 	context.separator_text('Dimensions')
-	draw_dimensions_table(context, info)
+	draw_dimensions_table(mut context, info)
 	context.separator_text('Font')
-	draw_font_table(context, info)
+	draw_font_table(mut context, info)
 	context.separator_text('Mouse')
-	draw_mouse_table(context, info)
+	draw_mouse_table(mut context, info)
 }
 
-fn draw_dimensions_table(context cimgui.Context, info SurfaceInfo) {
+fn draw_dimensions_table(mut context Gui, info SurfaceInfo) {
 	_ = context.begin_table('table_size', 2, 0)
 	defer {
 		context.end_table()
 	}
-	draw_info_row(context, 'Screen Size', '${info.screen_width}px x ${info.screen_height}px')
-	draw_info_row(context, 'Grid Size', '${info.grid_columns}c x ${info.grid_rows}r')
-	draw_info_row(context, 'Cell Size', '${info.cell_width}px x ${info.cell_height}px')
-	draw_info_row(context, 'Window Padding',
+	draw_info_row(mut context, 'Screen Size', '${info.screen_width}px x ${info.screen_height}px')
+	draw_info_row(mut context, 'Grid Size', '${info.grid_columns}c x ${info.grid_rows}r')
+	draw_info_row(mut context, 'Cell Size', '${info.cell_width}px x ${info.cell_height}px')
+	draw_info_row(mut context, 'Window Padding',
 		'T=${info.padding_top} B=${info.padding_bottom} L=${info.padding_left} R=${info.padding_right} px')
 }
 
-fn draw_font_table(context cimgui.Context, info SurfaceInfo) {
+fn draw_font_table(mut context Gui, info SurfaceInfo) {
 	_ = context.begin_table('table_font', 2, 0)
 	defer {
 		context.end_table()
 	}
-	draw_info_row(context, 'Size (Points)', '${info.font_points:.2f} pt')
-	draw_info_row(context, 'Size (Pixels)', '${info.font_pixels:.2f} px')
+	draw_info_row(mut context, 'Size (Points)', '${info.font_points:.2f} pt')
+	draw_info_row(mut context, 'Size (Pixels)', '${info.font_pixels:.2f} px')
 }
 
-fn draw_mouse_table(context cimgui.Context, info SurfaceInfo) {
+fn draw_mouse_table(mut context Gui, info SurfaceInfo) {
 	_ = context.begin_table('table_mouse', 2, 0)
 	defer {
 		context.end_table()
 	}
-	draw_info_row(context, 'Hover Grid', 'row=${info.hover_grid_y}, col=${info.hover_grid_x}')
-	draw_info_row(context, 'Hover Point',
+	draw_info_row(mut context, 'Hover Grid', 'row=${info.hover_grid_y}, col=${info.hover_grid_x}')
+	draw_info_row(mut context, 'Hover Point',
 		'(${info.hover_terminal_x}px, ${info.hover_terminal_y}px)')
 
 	context.table_next_row()
@@ -399,12 +450,12 @@ fn draw_mouse_table(context cimgui.Context, info SurfaceInfo) {
 		}
 	}
 
-	draw_info_row(context, 'Click Grid', 'row=${info.click_grid_y}, col=${info.click_grid_x}')
-	draw_info_row(context, 'Click Point',
+	draw_info_row(mut context, 'Click Grid', 'row=${info.click_grid_y}, col=${info.click_grid_x}')
+	draw_info_row(mut context, 'Click Point',
 		'(${u32(info.left_click_xpos)}px, ${u32(info.left_click_ypos)}px)')
 }
 
-fn draw_info_row(context cimgui.Context, label string, value string) {
+fn draw_info_row(mut context Gui, label string, value string) {
 	context.table_next_row()
 	context.table_set_column(0)
 	context.text(label)
@@ -412,22 +463,7 @@ fn draw_info_row(context cimgui.Context, label string, value string) {
 	context.text(value)
 }
 
-fn create_main_dockspace(context cimgui.Context) bool {
-	dockspace_id := context.get_id('Main Dockspace')
-	needs_setup := !context.dock_node_exists(dockspace_id)
-	if needs_setup {
-		assert context.dock_node_add(dockspace_id)
-		context.dock_node_set_main_viewport_size(dockspace_id)
-		for name in ['Dear ImGui Demo', 'Terminal', 'Surface', 'Keyboard', 'Terminal IO', 'Renderer'] {
-			context.dock_window(name, dockspace_id)
-		}
-		context.dock_finish(dockspace_id)
-	}
-	assert context.dock_space_over_main_viewport(dockspace_id)
-	return needs_setup
-}
-
-fn (mut self Inspector) draw_key_stream(context cimgui.Context, open bool) {
+fn (mut self Inspector) draw_key_stream(mut context Gui, open bool) {
 	if !open {
 		return
 	}
@@ -441,28 +477,27 @@ fn (mut self Inspector) draw_key_stream(context cimgui.Context, open bool) {
 	}
 	context.separator()
 
-	if !context.begin_table('table_key_events', 6, cimgui.table_flags_key_stream) {
+	if !context.begin_table('table_key_events', 6, table_flags_key_stream) {
 		return
 	}
 	defer {
 		context.end_table()
 	}
 	context.table_setup_scroll_freeze(0, 1)
-	context.table_setup_column('Action', cimgui.table_column_width_fixed, 80)
-	context.table_setup_column('Key', cimgui.table_column_width_fixed, 160)
-	context.table_setup_column('Mods', cimgui.table_column_width_fixed, 150)
-	context.table_setup_column('UTF-8', cimgui.table_column_width_fixed, 80)
-	context.table_setup_column('PTY Encoding', cimgui.table_column_width_stretch, 0)
-	context.table_setup_column('Binding', cimgui.table_column_width_stretch, 0)
+	context.table_setup_column('Action', table_column_width_fixed, 80)
+	context.table_setup_column('Key', table_column_width_fixed, 160)
+	context.table_setup_column('Mods', table_column_width_fixed, 150)
+	context.table_setup_column('UTF-8', table_column_width_fixed, 80)
+	context.table_setup_column('PTY Encoding', table_column_width_stretch, 0)
+	context.table_setup_column('Binding', table_column_width_stretch, 0)
 	context.table_headers_row()
 
 	for offset in 0 .. self.key_events.len {
 		index := self.key_events.len - offset - 1
 		mut event := &self.key_events[index]
-		context.push_id(voidptr(event))
+		context.push_id_int(index)
 
 		context.table_next_row()
-		row_min_y := context.cursor_screen_y()
 		context.table_set_bg_color(1, action_color(event.event.action))
 
 		context.table_set_column(0)
@@ -477,14 +512,12 @@ fn (mut self Inspector) draw_key_stream(context cimgui.Context, open bool) {
 		context.text_colored(rgba_color(key_color(event.event.key)), key_name)
 		if event.event.composing {
 			context.same_line()
-			context.text_colored(cimgui.Color{ r: 1.0, g: 0.6, b: 0.0 }, '*')
-			if context.item_hovered() {
-				context.tooltip('Composing (dead key)')
-			}
+			context.text_colored(Color{ r: 1.0, g: 0.6, b: 0.0 }, '*')
+			context.item_tooltip('Composing (dead key)')
 		}
 
 		context.table_set_column(2)
-		draw_modifiers(context, event.event.mods)
+		draw_modifiers(mut context, event.event.mods)
 
 		context.table_set_column(3)
 		if event.event.utf8.len == 0 {
@@ -507,45 +540,35 @@ fn (mut self Inspector) draw_key_stream(context cimgui.Context, open bool) {
 			context.text(event.binding_table_text())
 		}
 
-		row_max_y := context.cursor_screen_y()
-		mouse_y := context.mouse_y()
-		if mouse_y >= row_min_y && mouse_y < row_max_y {
-			context.table_set_bg_color(2, 0x1affffff)
-		}
 		context.pop_id()
 	}
 }
 
-fn draw_modifiers(context cimgui.Context, mods input.Mods) {
+fn draw_modifiers(mut context Gui, mods input.Mods) {
 	if mods.empty() {
 		context.text_disabled('-')
 		return
 	}
-	mut hovered := false
-	if mods.shift() {
-		_ = context.small_button('S')
-		hovered = hovered || context.item_hovered()
-		context.same_line()
-	}
-	if mods.ctrl() {
-		_ = context.small_button('C')
-		hovered = hovered || context.item_hovered()
-		context.same_line()
-	}
-	if mods.alt() {
-		_ = context.small_button('A')
-		hovered = hovered || context.item_hovered()
-		context.same_line()
-	}
-	if mods.super_() {
-		_ = context.small_button('M')
-		hovered = hovered || context.item_hovered()
+	tooltip := modifiers_tooltip(mods)
+	for enabled_label in [
+		ModifierBadge{mods.shift(), 'S'},
+		ModifierBadge{mods.ctrl(), 'C'},
+		ModifierBadge{mods.alt(), 'A'},
+		ModifierBadge{mods.super_(), 'M'},
+	] {
+		if !enabled_label.enabled {
+			continue
+		}
+		_ = context.small_button(enabled_label.label)
+		context.item_tooltip(tooltip)
 		context.same_line()
 	}
 	context.new_line()
-	if hovered {
-		context.tooltip(modifiers_tooltip(mods))
-	}
+}
+
+struct ModifierBadge {
+	enabled bool
+	label   string
 }
 
 fn modifiers_tooltip(mods input.Mods) string {
@@ -573,24 +596,24 @@ fn action_color(action input.KeyAction) u32 {
 	}
 }
 
-fn action_text_color(action input.KeyAction) cimgui.Color {
+fn action_text_color(action input.KeyAction) Color {
 	return match action {
 		.press {
-			cimgui.Color{
+			Color{
 				r: 0.4
 				g: 1.0
 				b: 0.4
 			}
 		}
 		.release {
-			cimgui.Color{
+			Color{
 				r: 0.6
 				g: 0.6
 				b: 1.0
 			}
 		}
 		.repeat {
-			cimgui.Color{
+			Color{
 				r: 1.0
 				g: 1.0
 				b: 0.4
@@ -649,8 +672,8 @@ fn hsv_to_rgba(h f32, s f32, v f32, a f32) u32 {
 	return (u32(a * 255.0) << 24) | (u32(b * 255.0) << 16) | (u32(g * 255.0) << 8) | u32(r * 255.0)
 }
 
-fn rgba_color(value u32) cimgui.Color {
-	return cimgui.Color{
+fn rgba_color(value u32) Color {
+	return Color{
 		r: f32(value & 0xff) / 255.0
 		g: f32((value >> 8) & 0xff) / 255.0
 		b: f32((value >> 16) & 0xff) / 255.0

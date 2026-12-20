@@ -1,9 +1,10 @@
 module inspector
 
-import cimgui
 import input
 import osc
 import terminal
+import math
+import ui
 
 struct DetachableHeaderProbe {
 mut:
@@ -100,94 +101,6 @@ fn test_inspector_public_renderer_info_and_pty_read_entry_points() {
 	assert value.vt_stream.events.len == 1
 	assert value.vt_stream.events[0].raw_description == '2 C'
 	assert value.vt_stream.events[0].cursor.x == 9
-}
-
-fn test_inspector_renders_key_stream_into_real_imgui_frame() {
-	if !cimgui.available() {
-		return
-	}
-	context := cimgui.Context.create()!
-	defer {
-		context.destroy()
-	}
-	setup(context)
-	assert context.config_flags() & (1 << 7) != 0
-	assert context.config_flags() & (1 << 20) != 0
-	context.set_size(800, 600)
-	assert context.build_font_atlas()
-	mut value := Inspector.init()!
-	defer {
-		value.deinit()
-	}
-	mut event := KeyEvent.init(input.KeyEvent{
-		action: .press
-		key:    .key_a
-		mods:   input.Mods.init(true, false, false, true, false, false, input.SideInfo{})
-		utf8:   'A'
-	})
-	event.binding = [input.ActionCopyToClipboard{}]
-	event.pty = [u8(`A`)]
-	value.record_key_event(event)
-	mut term := terminal.Terminal.init(terminal.Options{
-		cols: 80
-		rows: 24
-	})!
-	defer {
-		term.deinit()
-	}
-	value.terminal_info.screens[.primary] = ScreenInfo{}
-
-	context.begin_frame(1.0 / 60.0)
-	value.render(context.handle, SurfaceInfo{
-		screen_width:     800
-		screen_height:    600
-		grid_columns:     80
-		grid_rows:        24
-		cell_width:       10
-		cell_height:      20
-		font_points:      13
-		font_pixels:      17.333
-		hover_grid_x:     4
-		hover_grid_y:     5
-		hover_terminal_x: 40
-		hover_terminal_y: 100
-		click_grid_x:     4
-		click_grid_y:     5
-		left_click_xpos:  40
-		left_click_ypos:  100
-	}, mut term)
-	dockspace_id := context.get_id('Main Dockspace')
-	assert context.dock_node_exists(dockspace_id)
-	context.render_frame()
-}
-
-fn test_callback_detachable_header_window_lifecycle() {
-	if !cimgui.available() {
-		return
-	}
-	context := cimgui.Context.create()!
-	defer {
-		context.destroy()
-	}
-	setup(context)
-	context.set_size(800, 600)
-	assert context.build_font_atlas()
-	context.begin_frame(1.0 / 60.0)
-	_ = context.begin_window('Host')
-
-	mut state := DetachableHeaderState{
-		show_window: true
-	}
-	mut probe := &DetachableHeaderProbe{}
-	detachable_header(context, 'Detached', mut state, probe, detachable_header_test_content)
-	assert state.first_show
-	assert probe.calls == 1
-
-	state.show_window = false
-	detachable_header(context, 'Attached', mut state, probe, detachable_header_test_content)
-	assert !state.first_show
-	context.end_window()
-	context.render_frame()
 }
 
 fn test_key_stream_colors_match_pinned_ghostty() {
@@ -371,31 +284,6 @@ fn test_imgui_text_filter_semantics() {
 	assert !imgui_text_filter_pass('file', 'FİLE')
 }
 
-fn test_public_key_detail_renders_native_readonly_fields_and_bindings() {
-	if !cimgui.available() { return }
-	context := cimgui.Context.create()!
-	defer { context.destroy() }
-	setup(context)
-	context.set_size(800, 600)
-	assert context.build_font_atlas()
-	context.begin_frame(1.0 / 60.0)
-	_ = context.begin_window('Key Detail')
-	mut event := KeyEvent.init(input.KeyEvent{
-		key:       .key_a
-		utf8:      'é'
-		composing: true
-		mods:      input.Mods.init(true, true, true, true, false, false, input.SideInfo{})
-	})
-	event.binding = [input.ActionCopyToClipboard{}]
-	event.pty = [u8(0x1b), `a`, u8(0)]
-	event.render(context)
-	// The source public renderer handles a fixed-buffer formatting error.
-	event.event.utf8 = 'a'.repeat(1024)
-	event.render(context)
-	context.end_window()
-	context.render_frame()
-}
-
 fn test_key_diagnostics_stop_at_source_fixed_buffer_capacity() {
 	mut event := KeyEvent.init(input.KeyEvent{ utf8: 'a'.repeat(100) })
 	event.pty = []u8{len: 300, init: `a`}
@@ -435,4 +323,438 @@ fn test_reflected_metadata_retains_source_container_type_names() {
 	}))
 	assert vt_action_metadata(bools)['keyboard'] == 'false'
 	assert vt_action_metadata(bools)['output'] == 'true'
+}
+
+fn test_text_filter_retains_input() {
+	mut filter := TextFilter.create('abc')
+	assert filter.get() == 'abc'
+	filter.set('x'.repeat(300))
+	assert filter.get().len == 255
+	filter.set('')
+	assert filter.pass('anything')
+}
+
+fn test_public_key_detail_renders_fields_and_bindings() {
+	mut g := Gui{}
+	g.begin_frame('detail/', 600)
+	mut event := KeyEvent.init(input.KeyEvent{
+		key:       .key_a
+		utf8:      'é'
+		composing: true
+		mods:      input.Mods.init(true, true, true, true, false, false, input.SideInfo{})
+	})
+	event.binding = [input.ActionCopyToClipboard{}]
+	event.pty = [u8(0x1b), `a`, u8(0)]
+	event.render(mut g)
+	// The source public renderer handles a fixed-buffer formatting error.
+	event.event.utf8 = 'a'.repeat(1024)
+	event.render(mut g)
+	elements, height := g.end_frame()
+	assert elements.len == 2
+	assert height > 0
+	texts := collect_texts(elements)
+	assert 'Triggered Binding' in texts
+	assert 'U+E9 ' in texts
+	assert '(error rendering utf-8)' in texts
+}
+
+// Builder tests.
+
+fn collect_ids(elements []ui.Element, mut out []string) {
+	for el in elements {
+		if el.id.len > 0 {
+			out << el.id
+		}
+		collect_ids(el.children, mut out)
+	}
+}
+
+fn element_ids(elements []ui.Element) []string {
+	mut out := []string{}
+	collect_ids(elements, mut out)
+	return out
+}
+
+fn collect_texts_into(elements []ui.Element, mut out []string) {
+	for el in elements {
+		if el.text.len > 0 {
+			out << el.text
+		}
+		collect_texts_into(el.children, mut out)
+	}
+}
+
+fn collect_texts(elements []ui.Element) []string {
+	mut out := []string{}
+	collect_texts_into(elements, mut out)
+	return out
+}
+
+fn count_elements(elements []ui.Element) int {
+	mut count := elements.len
+	for el in elements {
+		count += count_elements(el.children)
+	}
+	return count
+}
+
+fn find_id(ids []string, suffix string) string {
+	for id in ids {
+		if id.ends_with(suffix) {
+			return id
+		}
+	}
+	return ''
+}
+
+fn build_controls(mut g Gui) {
+	_ = g.button('Clear')
+	g.push_id_int(3)
+	_ = g.button('View')
+	g.pop_id()
+	_ = g.button('View')
+	_ = g.button('View')
+	_, _ = g.checkbox('Enable##flag', false)
+	_ = g.collapsing_header('Misc')
+}
+
+fn test_gui_ids_are_stable_unique_and_prefixed() {
+	mut g := Gui{}
+	g.begin_frame('insp/p/x/', 400)
+	build_controls(mut g)
+	first, _ := g.end_frame()
+	g.begin_frame('insp/p/x/', 400)
+	build_controls(mut g)
+	second, _ := g.end_frame()
+	ids := element_ids(first)
+	assert ids == element_ids(second)
+	assert ids == ['insp/p/x/Clear', 'insp/p/x/3/View', 'insp/p/x/View', 'insp/p/x/View~1',
+		'insp/p/x/Enable##flag', 'insp/p/x/Misc']
+	// The visible checkbox title drops the ImGui `##` id suffix.
+	assert 'Enable' in collect_texts(first)
+	ui.validate_element_tree(ui.view('root', ui.rect(0, 0, 400, 400), ui.BoxStyle{}, first))!
+}
+
+fn test_gui_click_presses_button_on_next_frame_only() {
+	mut g := Gui{}
+	g.begin_frame('a/', 300)
+	assert !g.button('Go')
+	g.end_frame()
+	g.click('a/Go')
+	g.begin_frame('a/', 300)
+	assert g.button('Go')
+	g.end_frame()
+	g.begin_frame('a/', 300)
+	assert !g.button('Go')
+	g.end_frame()
+
+	// Disabled controls ignore clicks and emit no id.
+	g.click('a/Go')
+	g.begin_frame('a/', 300)
+	g.begin_disabled(true)
+	assert !g.button('Go')
+	g.end_disabled()
+	elements, _ := g.end_frame()
+	assert element_ids(elements).len == 0
+}
+
+fn test_gui_click_toggles_checkbox_and_opens_headers() {
+	mut g := Gui{}
+	g.begin_frame('a/', 300)
+	changed, value := g.checkbox('Overlay', false)
+	assert !changed && !value
+	assert !g.collapsing_header('Misc')
+	assert g.collapsing_header_default_open('Info')
+	assert !g.tree_node('Page 0')
+	g.end_frame()
+
+	g.click('a/Overlay')
+	g.click('a/Misc')
+	g.click('a/Info')
+	g.click('a/Page 0')
+	g.begin_frame('a/', 300)
+	changed2, value2 := g.checkbox('Overlay', false)
+	assert changed2 && value2
+	assert g.collapsing_header('Misc')
+	assert !g.collapsing_header_default_open('Info')
+	assert g.tree_node('Page 0')
+	// An open tree node scopes the ids of its contents.
+	_ = g.button('Inner')
+	g.tree_pop()
+	elements, _ := g.end_frame()
+	assert 'a/Page 0/Inner' in element_ids(elements)
+
+	// Open state persists without further clicks.
+	g.begin_frame('a/', 300)
+	assert g.collapsing_header('Misc')
+	assert !g.collapsing_header_default_open('Info')
+	g.set_next_item_open(true)
+	assert g.collapsing_header('Forced')
+	g.end_frame()
+}
+
+fn test_gui_combo_and_selectable() {
+	mut g := Gui{}
+	g.begin_frame('c/', 400)
+	assert !g.begin_combo('##region', 'viewport')
+	g.end_frame()
+	g.click('c/##region')
+	g.begin_frame('c/', 400)
+	assert g.begin_combo('##region', 'viewport')
+	assert !g.selectable('active', false)
+	g.end_combo()
+	g.end_frame()
+	g.click('c/active')
+	g.begin_frame('c/', 400)
+	assert g.begin_combo('##region', 'viewport')
+	assert g.selectable('active', false)
+	g.end_combo()
+	g.end_frame()
+	// Picking an option closes the combo.
+	g.begin_frame('c/', 400)
+	assert !g.begin_combo('##region', 'active')
+	g.end_frame()
+}
+
+fn test_gui_text_fields_report_edits() {
+	mut g := Gui{}
+	g.begin_frame('f/', 400)
+	changed, value := g.input_u16('##top', 3)
+	assert !changed && value == 3
+	g.end_frame()
+	assert g.is_field('f/##top')
+	assert !g.is_field('f/other')
+	g.set_field_text('f/##top', '70000')
+	g.begin_frame('f/', 400)
+	changed2, value2 := g.input_u16('##top', 3)
+	assert changed2 && value2 == 0xffff
+	g.end_frame()
+	g.set_field_text('f/##top', 'abc')
+	g.begin_frame('f/', 400)
+	changed3, value3 := g.input_u16('##top', 7)
+	assert !changed3 && value3 == 7
+	elements, _ := g.end_frame()
+	// Unparsable text in progress is shown as typed.
+	assert 'abc' in collect_texts(elements)
+}
+
+fn test_gui_table_column_widths() {
+	mut g := Gui{}
+	g.begin_frame('t/', 500)
+	assert g.begin_table('info', 2, 0)
+	for label in ['a', 'a much longer label'] {
+		g.table_next_row()
+		g.table_set_column(0)
+		g.text(label)
+		g.table_set_column(1)
+		g.text('value')
+	}
+	g.end_table()
+	assert g.begin_table('fixed', 3, table_flags_row_bg_sizing_fixed_fit)
+	g.table_setup_column('Wide', table_column_width_fixed, 120)
+	g.table_setup_column('B', 0, 0)
+	g.table_setup_column('Rest', table_column_width_stretch, 0)
+	g.table_headers_row()
+	// table_next_column wraps to a new row after the last column.
+	for _ in 0 .. 6 {
+		g.table_next_column()
+		g.text('x')
+	}
+	g.end_table()
+	elements, height := g.end_frame()
+	assert elements.len == 2
+	assert height > 0
+
+	info := g.column_widths['t/info']
+	label_w := ui.measure_text_width('a much longer label', gui_text_style) + 2 * gui_cell_pad_x
+	assert info.len == 2
+	assert math.abs(info[0] - label_w) < 0.001
+	assert math.abs(info[0] + info[1] - 500) < 0.001
+
+	fixed := g.column_widths['t/fixed']
+	assert math.abs(fixed[0] - (120 + 2 * gui_cell_pad_x)) < 0.001
+	b_w := math.max(ui.measure_text_width('B', ui.TextStyle{ ...gui_text_style, bold: true }),
+		ui.measure_text_width('x', gui_text_style)) + 2 * gui_cell_pad_x
+	assert math.abs(fixed[1] - b_w) < 0.001
+	assert math.abs(fixed[0] + fixed[1] + fixed[2] - 500) < 0.001
+
+	// Header row plus two wrapped data rows.
+	table_view := elements[1]
+	assert collect_texts([table_view]).filter(it == 'x').len == 6
+	assert table_view.frame.height > 3 * gui_row_h
+}
+
+fn test_detachable_header_shows_content_when_open() {
+	mut g := Gui{}
+	mut state := DetachableHeaderState{
+		show_window: true
+	}
+	mut probe := &DetachableHeaderProbe{}
+	g.begin_frame('d/', 300)
+	detachable_header(mut g, 'Detached', mut state, probe, detachable_header_test_content)
+	g.end_frame()
+	assert probe.calls == 0
+	g.click('d/Detached')
+	g.begin_frame('d/', 300)
+	detachable_header(mut g, 'Detached', mut state, probe, detachable_header_test_content)
+	g.end_frame()
+	assert probe.calls == 1
+	assert !state.first_show
+}
+
+fn test_inspector_handle_control_rejects_foreign_ids() {
+	mut term := terminal.Terminal.init(terminal.Options{
+		cols: 20
+		rows: 5
+	})!
+	defer {
+		term.deinit()
+	}
+	mut value := Inspector.init()!
+	defer {
+		value.deinit()
+	}
+	assert !value.handle_control('insp/tab/surface')
+	_ = value.view('insp/', ui.rect(0, 0, 600, 400), SurfaceInfo{}, mut term)
+	assert !value.handle_control('other/tab/surface')
+	assert !value.handle_control('find-query')
+	assert value.handle_control('insp/tab/surface')
+	assert value.active_tab == .surface
+	assert value.handle_control('insp/p/surface/unknown')
+}
+
+fn test_inspector_view_builds_every_tab() {
+	mut term := terminal.Terminal.init(terminal.Options{
+		cols: 80
+		rows: 24
+	})!
+	defer {
+		term.deinit()
+	}
+	term.print_string('hello\nworld')!
+	mut value := Inspector.init()!
+	defer {
+		value.deinit()
+	}
+	mut event := KeyEvent.init(input.KeyEvent{
+		action:    .press
+		key:       .key_a
+		mods:      input.Mods.init(true, false, false, true, false, false, input.SideInfo{})
+		utf8:      'A'
+		composing: true
+	})
+	event.binding = [input.ActionCopyToClipboard{}]
+	event.pty = [u8(`A`)]
+	value.record_key_event(event)
+	value.record_pty_read(&term, '\x1b[2C\x07\x1b]8;;https://example.com\x1b\\'.bytes())!
+	value.terminal_info.screens[.primary] = ScreenInfo{}
+	info := SurfaceInfo{
+		screen_width:  800
+		screen_height: 600
+		grid_columns:  80
+		grid_rows:     24
+		cell_width:    10
+		cell_height:   20
+		font_points:   13
+		font_pixels:   17.333
+	}
+	frame := ui.rect(10, 20, 800, 600)
+	prefix := 'insp-1/'
+	_ = value.view(prefix, frame, info, mut term)
+	for tab in inspector_tabs {
+		assert value.handle_control('${prefix}tab/${tab}')
+		mut root := value.view(prefix, frame, info, mut term)
+		// Open every collapsing header and tree node, then build again.
+		mut clicked := map[string]bool{}
+		for _ in 0 .. 3 {
+			for id in element_ids([root]) {
+				name := id.all_after_last('/')
+				if id !in clicked && name in ['Misc', 'Layout', 'Mouse', 'Color', 'Modes', 'Cell',
+					'PageList', 'Page 0', 'Details', 'Filter'] {
+					clicked[id] = true
+					assert value.handle_control(id)
+				}
+			}
+			root = value.view(prefix, frame, info, mut term)
+		}
+		assert root.frame == frame
+		assert count_elements([root]) > 10
+		ids := element_ids([root])
+		for id in ids {
+			assert id.starts_with(prefix), id
+		}
+		ui.validate_element_tree(root)!
+		texts := collect_texts([root])
+		match tab {
+			.terminal {
+				assert 'Screen: primary' in texts
+				assert 'Scroll Region' in texts
+				assert 'Viewing rows 0..23 of 24' in texts
+			}
+			.surface {
+				assert '80c x 24r' in texts
+			}
+			.keyboard {
+				assert 'Clear' in texts
+				assert 'press' in texts
+				assert 'S' in texts && 'M' in texts
+			}
+			.termio {
+				assert '2 C' in texts
+				assert 'Changed filter settings will only affect future events.' in texts
+			}
+			.renderer {
+				assert 'Overlay Hyperlinks' in texts
+			}
+		}
+	}
+}
+
+fn test_inspector_controls_change_state() {
+	mut term := terminal.Terminal.init(terminal.Options{
+		cols: 80
+		rows: 24
+	})!
+	defer {
+		term.deinit()
+	}
+	mut value := Inspector.init()!
+	defer {
+		value.deinit()
+	}
+	frame := ui.rect(0, 0, 800, 600)
+	prefix := 'i/'
+
+	// Renderer overlay checkbox.
+	mut root := value.view(prefix, frame, SurfaceInfo{}, mut term)
+	assert value.handle_control('${prefix}tab/renderer')
+	root = value.view(prefix, frame, SurfaceInfo{}, mut term)
+	overlay := find_id(element_ids([root]), '/Overlay Hyperlinks')
+	assert overlay.len > 0
+	assert value.handle_control(overlay)
+	root = value.view(prefix, frame, SurfaceInfo{}, mut term)
+	assert value.renderer.overlay_features() == [.highlight_hyperlinks]
+
+	// Scroll region text field.
+	assert value.handle_control('${prefix}tab/terminal')
+	root = value.view(prefix, frame, SurfaceInfo{}, mut term)
+	assert value.handle_control(find_id(element_ids([root]), '/Layout'))
+	root = value.view(prefix, frame, SurfaceInfo{}, mut term)
+	top := find_id(element_ids([root]), '##scroll_top')
+	assert top.len > 0
+	value.gui.set_field_text(top, '2')
+	root = value.view(prefix, frame, SurfaceInfo{}, mut term)
+	assert term.scrolling_region.top == 2
+
+	// Pause button in the Terminal IO tab.
+	assert value.handle_control('${prefix}tab/termio')
+	root = value.view(prefix, frame, SurfaceInfo{}, mut term)
+	pause := find_id(element_ids([root]), 'Pause##pause_play')
+	assert pause.len > 0
+	assert value.handle_control(pause)
+	root = value.view(prefix, frame, SurfaceInfo{}, mut term)
+	assert value.vt_stream.paused
+	// Like ImGui, the label reflects the new state from the following frame.
+	root = value.view(prefix, frame, SurfaceInfo{}, mut term)
+	assert find_id(element_ids([root]), 'Resume##pause_play').len > 0
 }

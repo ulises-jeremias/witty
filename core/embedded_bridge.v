@@ -36,7 +36,6 @@ mut:
 	selection        terminal.Selection
 	binding_flags    input.Flags
 	registered       bool
-	inspector_marker voidptr
 }
 
 // install_embedded_bridge connects apprt's opaque ABI wrappers to the
@@ -87,9 +86,6 @@ pub fn install_embedded_bridge() {
 		surface_pwd: bridge_surface_pwd
 		surface_clipboard: bridge_surface_clipboard
 		surface_font_size: bridge_surface_font_size
-		surface_inspector_on: bridge_surface_inspector_on
-		surface_inspector_off: bridge_surface_inspector_off
-		surface_inspector_render: bridge_surface_inspector_render
 		surface_key_binding: bridge_surface_key_binding
 		surface_display_id: bridge_surface_display_id
 		surface_quicklook_font: bridge_surface_quicklook_font
@@ -404,11 +400,6 @@ fn bridge_surface_deinit(ptr voidptr) {
 
 fn bridge_surface_snapshot(ptr voidptr) apprt.CoreSurfaceSnapshot {
 	mut self := unsafe { &EmbeddedSurfaceCore(ptr) }
-	mut inspector := ?&voidptr(none)
-	if self.surface.inspector != none {
-		self.inspector_marker = voidptr(self.surface.inspector or { unsafe { nil } })
-		inspector = &self.inspector_marker
-	}
 	return apprt.CoreSurfaceSnapshot{
 		child_exited: self.surface.child_exited
 		font_size: apprt.FontSize{ points: self.surface.font_size.points }
@@ -426,7 +417,6 @@ fn bridge_surface_snapshot(ptr voidptr) apprt.CoreSurfaceSnapshot {
 			macos_option_as_alt: self.surface.config.macos_option_as_alt
 			selection_word_chars: self.surface.config.selection_word_chars.map(rune(it).str()).join('')
 		}
-		inspector: inspector
 	}
 }
 
@@ -626,21 +616,6 @@ fn bridge_surface_font_size(ptr voidptr, size apprt.FontSize) ! {
 	mut desired := self.surface.font_size
 	desired.points = size.points
 	self.surface.set_font_size(desired)!
-}
-
-fn bridge_surface_inspector_on(ptr voidptr) ! {
-	mut self := unsafe { &EmbeddedSurfaceCore(ptr) }
-	self.surface.activate_inspector()!
-}
-
-fn bridge_surface_inspector_off(ptr voidptr) {
-	mut self := unsafe { &EmbeddedSurfaceCore(ptr) }
-	self.surface.deactivate_inspector()
-}
-
-fn bridge_surface_inspector_render(ptr voidptr, context_handle voidptr) {
-	mut self := unsafe { &EmbeddedSurfaceCore(ptr) }
-	self.surface.render_inspector(context_handle)
 }
 
 fn bridge_surface_key_binding(ptr voidptr, event &input.KeyEvent) ?voidptr {

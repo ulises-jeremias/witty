@@ -1,7 +1,5 @@
 module witty_macos
 
-import math
-
 // SurfaceScrollView.swift: viewport renderer inside a document sized to the
 // scrollback grid, with AppKit's bottom-origin coordinate conversion.
 @[heap]
@@ -18,11 +16,6 @@ mut:
  len uint
  live bool
  last_row ?int
- inspector ObjId
- inspector_ratio f64 = 0.5
- inspector_dragging bool
- inspector_divider ObjId
- inspector_divider_color u32
  split_dimming ObjId
  split_dimming_fill ?u32
 }
@@ -43,10 +36,6 @@ fn register_surface_scroll() {
  cls := C.macos_objc_allocate_class_pair(get_class('NSView'),cstr('WittySurfaceContainer'),0)
  add_ptr_ivar(cls,'scroll')
  add_method(cls,'resizeSubviewsWithOldSize:',voidptr(surface_scroll_resize),'v@:{CGSize=dd}')
- add_method(cls,'hitTest:',voidptr(surface_inspector_hit_test),'@@:{CGPoint=dd}')
- add_method(cls,'mouseDown:',voidptr(surface_inspector_down),'v@:@')
- add_method(cls,'mouseDragged:',voidptr(surface_inspector_dragged),'v@:@')
- add_method(cls,'mouseUp:',voidptr(surface_inspector_up),'v@:@')
  add_method(cls,'layout',voidptr(surface_scroll_layout),'v@:')
  add_method(cls,'viewDidChangeEffectiveAppearance',voidptr(surface_scroll_appearance_changed),'v@:')
  add_method(cls,'safeAreaInsets',voidptr(surface_scroll_insets),'{NSEdgeInsets=dddd}@:')
@@ -59,12 +48,6 @@ fn register_surface_scroll() {
  add_method(cls,'mouseMoved:',voidptr(surface_scroll_mouse_moved),'v@:@')
  add_method(cls,'updateTrackingAreas',voidptr(surface_scroll_tracking),'v@:')
  C.macos_objc_register_class_pair(cls)
-
- divider := C.macos_objc_allocate_class_pair(get_class('NSView'),cstr('WittyInspectorDividerOverlay'),0)
- add_method(divider,'isFlipped',voidptr(action_flipped),'B@:')
- add_method(divider,'hitTest:',voidptr(action_passive_hit),'@@:{CGPoint=dd}')
- add_method(divider,'drawRect:',voidptr(surface_inspector_draw),'v@:{CGRect={CGPoint=dd}{CGSize=dd}}')
- C.macos_objc_register_class_pair(divider)
 }
 fn surface_scroll_insets(_self ObjId,_cmd Sel) C.witty_action_insets { return C.witty_action_insets{} }
 fn new_surface_scroll(surface &NativeActionSurface) &NativeSurfaceScroll {
@@ -159,16 +142,9 @@ fn surface_scroll_appearance_changed(self ObjId, _cmd Sel) {
 }
 fn (mut state NativeSurfaceScroll) layout() {
  bounds := msg_rect(state.container,'bounds')
- height := if is_nil(state.inspector) { bounds.height } else { native_split_first_extent(bounds.height, state.inspector_ratio, 1) }
- scroll_y := bounds.height - height
- scroll_frame := objc_rect(0,scroll_y,bounds.width,height)
+ scroll_frame := objc_rect(0,0,bounds.width,bounds.height)
  msg_void_rect(state.scroll,'setFrame:',scroll_frame)
  if !is_nil(state.split_dimming) { msg_void_rect(state.split_dimming, 'setFrame:', scroll_frame) }
- if !is_nil(state.inspector) {
-  msg_void_rect(state.inspector,'setFrame:',objc_rect(0,0,bounds.width,math.max(0,scroll_y-0.5)))
-  msg_void_rect(state.inspector_divider,'setFrame:',bounds)
-  msg_void_bool(state.inspector_divider,'setNeedsDisplay:',true)
- }
  visible := msg_rect(state.scroll,'bounds')
  doc := msg_rect(state.document,'frame')
  msg_void_rect(state.document,'setFrame:',objc_rect(doc.x,doc.y,visible.width,doc.height))

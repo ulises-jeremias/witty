@@ -1,6 +1,5 @@
 module inspector
 
-import cimgui
 import osc
 import lib_allocator
 import terminal
@@ -59,7 +58,7 @@ mut:
 	current_seq             uint = 1
 	filter_exclude          [11]bool
 	filter_text             string
-	filter_native           cimgui.TextFilter
+	filter                  TextFilter
 	selected_event_seq      ?u32
 	need_scroll_to_selected bool
 	is_keyboard_selection   bool
@@ -70,7 +69,6 @@ pub fn VTStream.init() VTStream {
 		events:        []VTEvent{cap: 2}
 		parser_stream: terminal.Stream.init_alloc[VTHandler](voidptr(1), VTHandler{})
 	}
-	result.filter_native = cimgui.TextFilter.create('')
 	result.filter_exclude[int(terminal.ParserActionType.print_action)] = true
 	return result
 }
@@ -78,7 +76,6 @@ pub fn VTStream.init() VTStream {
 pub fn (mut self VTStream) deinit() {
 	self.clear()
 	self.parser_stream.deinit()
-	self.filter_native.destroy()
 }
 
 // record_pty_read advances the parallel parser across one PTY read. Event
@@ -168,8 +165,8 @@ pub fn (mut self VTStream) vt_raw(action terminal.ParserAction, term &terminal.T
 		scrolling_region: term.scrolling_region
 		metadata:         vt_action_metadata(action)
 	}
-	self.filter_native.set(self.filter_text)
-	if !event.pass_native_filter(self.filter_native) {
+	self.filter.set(self.filter_text)
+	if !event.pass_native_filter(&self.filter) {
 		event.deinit()
 		return true
 	}
@@ -364,7 +361,7 @@ pub fn (self &VTEvent) pass_filter(filter string) bool {
 	return false
 }
 
-fn (self &VTEvent) pass_native_filter(filter cimgui.TextFilter) bool {
+fn (self &VTEvent) pass_native_filter(filter &TextFilter) bool {
 	if filter.pass(self.raw_description) { return true }
 	for key, value in self.metadata {
 		if filter.pass(key) || filter.pass(value) { return true }
@@ -375,22 +372,21 @@ fn (self &VTEvent) pass_native_filter(filter cimgui.TextFilter) bool {
 // event_table renders the source's standalone, read-only VT event table. The
 // live Stream widget currently uses its richer selectable table below, as does
 // Ghostty at the pinned revision.
-pub fn event_table(context cimgui.Context, events []VTEvent) {
-	if !context.begin_table('events', 3, cimgui.table_flags_borders_row_bg) {
+pub fn event_table(mut context Gui, events []VTEvent) {
+	if !context.begin_table('events', 3, table_flags_borders_row_bg) {
 		return
 	}
 	defer {
 		context.end_table()
 	}
-	context.table_setup_column('Seq', cimgui.table_column_width_fixed, 0)
-	context.table_setup_column('Kind', cimgui.table_column_width_fixed, 0)
-	context.table_setup_column('Description', cimgui.table_column_width_stretch, 0)
+	context.table_setup_column('Seq', table_column_width_fixed, 0)
+	context.table_setup_column('Kind', table_column_width_fixed, 0)
+	context.table_setup_column('Description', table_column_width_stretch, 0)
 	for index := events.len - 1; index >= 0; index-- {
 		event := &events[index]
-		context.push_id(event)
+		context.push_id_int(int(event.seq))
 		context.table_next_row()
 		context.table_next_column()
-		context.same_line()
 		context.text(event.seq.str())
 		context.table_next_column()
 		context.text(event.kind.str())
@@ -400,14 +396,12 @@ pub fn event_table(context cimgui.Context, events []VTEvent) {
 	}
 }
 
-// Reuse the pinned native ImGuiTextFilter parser rather than a V substitute.
+// imgui_text_filter_pass applies ImGuiTextFilter's rules (see TextFilter).
 fn imgui_text_filter_pass(filter string, text string) bool {
-	native := cimgui.TextFilter.create(filter)
-	defer { native.destroy() }
-	return native.pass(text)
+	return TextFilter.create(filter).pass(text)
 }
 
-pub fn (mut self VTStream) draw(context cimgui.Context, palette [256]terminal.RGB) {
+pub fn (mut self VTStream) draw(mut context Gui, palette [256]terminal.RGB) {
 	pause_label := if self.paused { 'Resume##pause_play' } else { 'Pause##pause_play' }
 	if context.button(pause_label) {
 		self.paused = !self.paused
@@ -421,38 +415,41 @@ pub fn (mut self VTStream) draw(context cimgui.Context, palette [256]terminal.RG
 		if context.button('Clear') {
 			self.reset()
 		}
+		// Keyboard j/k navigation became these buttons.
+		context.same_line()
+		if context.button('Newer##select_up') {
+			self.navigate(.up)
+		}
+		context.same_line()
+		if context.button('Older##select_down') {
+			self.navigate(.down)
+		}
 	}
 
+	// The filter popup is drawn inline, above the events it affects.
+	self.draw_filter(mut context)
 	if self.events.len == 0 {
 		context.text('Waiting for events...')
 	}
 	context.separator()
-	self.draw_events(context, palette)
-	self.draw_filter(context)
+	self.draw_events(mut context, palette)
 }
 
-fn (mut self VTStream) draw_events(context cimgui.Context, palette [256]terminal.RGB) {
+fn (mut self VTStream) draw_events(mut context Gui, palette [256]terminal.RGB) {
 	if !context.begin_table('table_vt_events', 3,
-		cimgui.table_flags_borders_row_bg_sizing_fixed_fit) {
+		table_flags_borders_row_bg_sizing_fixed_fit) {
 		return
 	}
 	defer {
 		context.end_table()
 	}
-	context.table_setup_column('Seq', cimgui.table_column_width_fixed, 0)
-	context.table_setup_column('Kind', cimgui.table_column_width_fixed, 0)
-	context.table_setup_column('Description', cimgui.table_column_width_stretch, 0)
-
-	if context.window_focused() {
-		action := vt_key_action(context)
-		if action != .none_ {
-			self.navigate(action)
-		}
-	}
+	context.table_setup_column('Seq', table_column_width_fixed, 0)
+	context.table_setup_column('Kind', table_column_width_fixed, 0)
+	context.table_setup_column('Description', table_column_width_stretch, 0)
 
 	for index := self.events.len - 1; index >= 0; index-- {
 		mut event := &self.events[index]
-		context.push_id(event)
+		context.push_id_int(int(event.seq))
 		context.table_next_row()
 		context.table_next_column()
 
@@ -460,24 +457,22 @@ fn (mut self VTStream) draw_events(context cimgui.Context, palette [256]terminal
 		if selected_seq := self.selected_event_seq {
 			event.imgui_selected = u32(event.seq) == selected_seq
 		}
-		changed, selected := context.selectable_bool('##select', event.imgui_selected)
+		changed, selected := context.selectable_bool('${event.seq}##select', event.imgui_selected)
 		event.imgui_selected = selected
 		if changed && event.imgui_selected != was_selected {
 			self.selected_event_seq = if event.imgui_selected { u32(event.seq) } else { none }
 			self.is_keyboard_selection = false
 		}
 
-		context.same_line()
-		context.text(event.seq.str())
 		context.table_next_column()
 		context.text(event.kind.str())
 		context.table_next_column()
 		context.text(event.raw_description)
 
 		if event.imgui_selected {
-			draw_vt_event_details(context, event, palette)
+			draw_vt_event_details(mut context, event, palette)
+			// The ui runtime has no scroll-to-item; the request is consumed.
 			if self.need_scroll_to_selected && self.is_keyboard_selection {
-				context.set_scroll_here_y(0.5)
 				self.need_scroll_to_selected = false
 			}
 		}
@@ -489,16 +484,6 @@ enum VTKeyAction as u8 {
 	down
 	none_
 	up
-}
-
-fn vt_key_action(context cimgui.Context) VTKeyAction {
-	if context.key_pressed(.key_j) || context.key_pressed(.down_arrow) {
-		return .down
-	}
-	if context.key_pressed(.key_k) || context.key_pressed(.up_arrow) {
-		return .up
-	}
-	return .none_
 }
 
 fn (mut self VTStream) navigate(action VTKeyAction) {
@@ -541,9 +526,9 @@ fn (mut self VTStream) navigate(action VTKeyAction) {
 	self.is_keyboard_selection = true
 }
 
-fn draw_vt_event_details(context cimgui.Context, event &VTEvent, palette [256]terminal.RGB) {
-	cursor_table(context, event.cursor)
-	cursor_style(context, event.cursor, palette)
+fn draw_vt_event_details(mut context Gui, event &VTEvent, palette [256]terminal.RGB) {
+	cursor_table(mut context, event.cursor)
+	cursor_style(mut context, event.cursor, palette)
 	if !context.begin_table('details', 2, 0) {
 		return
 	}
@@ -565,7 +550,7 @@ fn draw_vt_event_details(context cimgui.Context, event &VTEvent, palette [256]te
 	}
 }
 
-fn (mut self VTStream) draw_filter(context cimgui.Context) {
+fn (mut self VTStream) draw_filter(mut context Gui) {
 	if !context.begin_popup_modal('Filter') {
 		return
 	}
@@ -590,11 +575,101 @@ fn (mut self VTStream) draw_filter(context cimgui.Context) {
 	}
 	context.separator()
 	context.text('Filter by string. Empty displays all, "abc" finds lines\ncontaining "abc", "abc,xyz" finds lines containing "abc"\nor "xyz", "-abc" excludes lines containing "abc".')
-	self.filter_native.set(self.filter_text)
-	context.draw_text_filter(self.filter_native, '##filter_text')
-	self.filter_text = self.filter_native.get()
+	self.filter.set(self.filter_text)
+	_, edited := context.input_text('##filter_text', self.filter.get())
+	self.filter.set(edited)
+	self.filter_text = self.filter.get()
 	context.separator()
 	if context.button('Close') {
 		context.close_current_popup()
 	}
+}
+
+// TextFilter reproduces Dear ImGui's ImGuiTextFilter: the input (at most 255
+// bytes) is split at commas into blank-trimmed terms; a term starting with
+// '-' excludes text containing the rest, any other term includes text
+// containing it. Matching is ASCII case-insensitive. Text passes when no
+// exclude term matches and either an include term matches or there are none.
+pub struct TextFilter {
+mut:
+	input      string
+	terms      []string
+	count_grep int
+}
+
+const text_filter_capacity = 255
+
+pub fn TextFilter.create(text string) TextFilter {
+	mut filter := TextFilter{}
+	filter.set(text)
+	return filter
+}
+
+// set replaces the filter text and rebuilds its terms.
+pub fn (mut filter TextFilter) set(text string) {
+	mut value := text
+	if value.len > text_filter_capacity {
+		value = value[..text_filter_capacity]
+	}
+	if value == filter.input && (value.len == 0 || filter.terms.len > 0) {
+		return
+	}
+	filter.input = value.clone()
+	filter.terms.clear()
+	filter.count_grep = 0
+	for part in value.split(',') {
+		term := part.trim(' \t')
+		if term.len == 0 {
+			continue
+		}
+		filter.terms << term
+		if term[0] != `-` {
+			filter.count_grep++
+		}
+	}
+}
+
+// get returns the filter text.
+pub fn (filter &TextFilter) get() string {
+	return filter.input
+}
+
+// pass reports whether text passes the filter.
+pub fn (filter &TextFilter) pass(text string) bool {
+	if filter.terms.len == 0 {
+		return true
+	}
+	for term in filter.terms {
+		if term[0] == `-` {
+			if term.len > 1 && ascii_contains_fold(text, term[1..]) {
+				return false
+			}
+		} else if ascii_contains_fold(text, term) {
+			return true
+		}
+	}
+	return filter.count_grep == 0
+}
+
+fn ascii_upper(c u8) u8 {
+	return if c >= `a` && c <= `z` { c - 32 } else { c }
+}
+
+fn ascii_contains_fold(haystack string, needle string) bool {
+	if needle.len > haystack.len {
+		return false
+	}
+	for start in 0 .. haystack.len - needle.len + 1 {
+		mut matched := true
+		for i in 0 .. needle.len {
+			if ascii_upper(haystack[start + i]) != ascii_upper(needle[i]) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
 }

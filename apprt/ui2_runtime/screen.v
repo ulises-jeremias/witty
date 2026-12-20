@@ -13,6 +13,7 @@ const scrollbar_box = ui.BoxStyle{ bg: 0x686b71, radius: 2 }
 const foreground = ui.TextStyle{ color: 0xe8e9ec, size: 13 }
 const panel = ui.BoxStyle{ bg: 0x25272b, radius: 6 }
 const control = ui.BoxStyle{ bg: 0x393c42, radius: 4 }
+const split_divider = ui.BoxStyle{ bg: 0x3b3e44 }
 
 enum DialogAction {
 	none
@@ -102,8 +103,23 @@ fn layout_panes(tree &datastruct.SplitTree[Pane], handle datastruct.Handle, fram
 	match node {
 		datastruct.Leaf[Pane] {
 			mut pane := unsafe { node.view }
-			pane.frame = frame
-			elements << pane_element(mut pane, frame)
+			mut terminal_frame := frame
+			mut inspector := ?ui.Element(none)
+			if pane.inspector {
+				// Ghostty shows the inspector beneath its terminal, splitting the
+				// surface's height evenly.
+				height := math.floor(frame.height * 0.5)
+				terminal_frame = ui.rect(frame.x, frame.y, frame.width, math.max(1, height - 1))
+				inspector = pane.surface.inspector_view(inspector_prefix(pane.id), ui.rect(frame.x,
+					frame.y + height, frame.width, math.max(1, frame.height - height)))
+			}
+			pane.frame = terminal_frame
+			elements << pane_element(mut pane, terminal_frame)
+			if element := inspector {
+				elements << ui.view('', ui.rect(frame.x, terminal_frame.y + terminal_frame.height,
+					frame.width, 1), split_divider, [])
+				elements << element
+			}
 			if show_scrollbar {
 				if rect := pane.scrollbar_frame() {
 					elements << ui.view('', rect, scrollbar_box, [])
@@ -135,6 +151,12 @@ fn layout_panes(tree &datastruct.SplitTree[Pane], handle datastruct.Handle, fram
 			}
 		}
 	}
+}
+
+// inspector_prefix starts the id of every inspector control in a pane, so
+// handle_control can route the control back to its pane.
+fn inspector_prefix(pane_id int) string {
+	return 'insp-${pane_id}-'
 }
 
 fn (pane &Pane) scrollbar_frame() ?ui.Rect {
@@ -232,6 +254,16 @@ fn handle_control(id string) {
 	}
 	if app.context_menu != none {
 		app.select_context_item(id)
+		return
+	}
+	if id.starts_with('insp-') {
+		mut pane := app.pane_by_id(id.all_after('insp-').all_before('-').int()) or { return }
+		if pane.surface.inspector_control(id) {
+			// The inspector applies a control on its next frame, and a changed
+			// label shows on the frame after that.
+			ui.request_refresh()
+			ui.after(0.05, fn () { ui.request_refresh() })
+		}
 		return
 	}
 	close_tab := id.starts_with('close-tab-')

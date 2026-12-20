@@ -21,7 +21,6 @@ mut:
 	divider_layers []ObjId
 	divider_rgb u32
 	divider_brightness f64 = 1
-	inspector_divider_color u32
 	dividers []NativeSplitDivider
 }
 
@@ -131,14 +130,6 @@ fn native_split_divider_shade(config NativeWindowConfig) (u32, f64) {
 	return background, brightness
 }
 
-fn split_divider_channel(value u32, brightness f64) u32 {
-	// SwiftUI's non-linear sRGB renderer stores the shade in half precision
-	// before converting it to an eight-bit output pixel.
-	fraction, exponent := math.frexp(f64(value) * brightness / 255)
-	component := math.ldexp(math.round(fraction * 2048), exponent - 11)
-	return u32(math.round(component * 255))
-}
-
 pub fn (mut host NativeSplitHost) set_appearance(config NativeWindowConfig, focused_view voidptr) {
 	divider_rgb, divider_brightness := native_split_divider_shade(config)
 	fill := config.unfocused_split_fill or { config.background }
@@ -150,10 +141,6 @@ pub fn (mut host NativeSplitHost) set_appearance(config NativeWindowConfig, focu
 	if divider_changed {
 		host.divider_rgb = divider_rgb
 		host.divider_brightness = divider_brightness
-		r := split_divider_channel(divider_rgb >> 16, divider_brightness)
-		g := split_divider_channel((divider_rgb >> 8) & 255, divider_brightness)
-		b := split_divider_channel(divider_rgb & 255, divider_brightness)
-		host.inspector_divider_color = r << 16 | g << 8 | b
 		for line in host.divider_layers {
 			native_canvas_layer_fill(line, divider_rgb, divider_brightness)
 		}
@@ -170,7 +157,6 @@ fn (host &NativeSplitHost) refresh_surface_appearance() {
 	for view in leaves {
 		dim := leaves.len > 1 && host.tree.zoomed == unsafe { nil } && view != focused
 		set_surface_split_dimming(view, host.dim_fill, if dim { host.dim_opacity } else { 0.0 })
-		set_surface_inspector_divider_color(view, host.inspector_divider_color)
 	}
 }
 pub fn view_window(view voidptr) voidptr { return msg_id(view, 'window') }

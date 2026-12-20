@@ -33,30 +33,3 @@ fn ghostty_surface_quicklook_word_c(raw voidptr, result &TextC) bool {
 	return text_to_c(value, mut output)
 }
 
-@[export: 'ghostty_inspector_metal_init']
-fn ghostty_inspector_metal_init_c(raw voidptr, device voidptr) bool {
-	if isnil(raw) || isnil(device) {
-		return false
-	}
-	mut inspector := unsafe { &apprt.TerminalInspector(raw) }
-	return apprt.ghostty_inspector_metal_init(mut inspector, device)
-}
-
-@[export: 'ghostty_inspector_metal_render']
-fn ghostty_inspector_metal_render_c(raw voidptr, command_buffer voidptr, descriptor voidptr) {
-	if isnil(raw) || isnil(command_buffer) || isnil(descriptor) {
-		return
-	}
-	mut inspector := unsafe { &apprt.TerminalInspector(raw) }
-	apprt.ghostty_inspector_metal_render(mut inspector, command_buffer, descriptor)
-}
-
-@[export: 'ghostty_inspector_metal_shutdown']
-fn ghostty_inspector_metal_shutdown_c(raw voidptr) bool {
-	if isnil(raw) {
-		return false
-	}
-	mut inspector := unsafe { &apprt.TerminalInspector(raw) }
-	apprt.ghostty_inspector_metal_shutdown(mut inspector)
-	return true
-}
