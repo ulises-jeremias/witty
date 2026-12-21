@@ -179,3 +179,21 @@ fn trace_command(args []string) {
 	line := args.join(' ')
 	eprintln('[${time.now().hhmmss()}] + ${if line.len > 400 { line[..400] + ' ...' } else { line }}')
 }
+
+$if linux {
+	#include <sys/resource.h>
+	#include <sys/syscall.h>
+	#include <unistd.h>
+
+	fn C.setpriority(which int, who u32, prio int) int
+	fn C.syscall(number int, ...) i64
+}
+
+// lower_thread_priority lowers the scheduling priority of the calling thread and of
+// the processes it starts afterwards: on Linux each thread has its own nice value,
+// which processes inherit from the thread that starts them.
+fn lower_thread_priority(niceness int) {
+	$if linux {
+		C.setpriority(C.PRIO_PROCESS, u32(C.syscall(C.SYS_gettid)), niceness)
+	}
+}

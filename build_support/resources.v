@@ -62,30 +62,37 @@ pub fn host_executable(name string) string {
 }
 
 pub fn (d Driver) host_tool(name string, folder string) !string {
+	if name in host_generators {
+		return d.host_generator(name)
+	}
 	output, args := d.host_tool_command(name, folder)!
 	d.cached_v_compile(args, output, map[string]string{}) or { return error('building ${name}: ${err}') }
 	return output
 }
 
-// host_generators are the host tools that every install of the app runs.
-const host_generators = {
-	'props-unigen':     'tools/props_unigen'
-	'symbols-unigen':   'tools/symbols_unigen'
-	'helpgen':          'tools/helpgen'
-	'witty-build-data': 'tools/build_data'
+// host_generators are the host tools that every install of the app runs. They compile
+// as one executable, tools/host_tools, which each of their names links to.
+const host_generators = ['props-unigen', 'symbols-unigen', 'helpgen', 'witty-build-data']
+
+// prebuild_host_generators compiles the host generators, before their outputs are needed.
+fn (d Driver) prebuild_host_generators() ! {
+	d.host_generator(host_generators[0])!
 }
 
-// prebuild_host_generators compiles the host generators concurrently; each is a V
-// compile that otherwise runs alone, one after another, when its output is first needed.
-fn (d Driver) prebuild_host_generators() ! {
-	mut workers := []thread !bool{}
-	for name, folder in host_generators {
-		output, args := d.host_tool_command(name, folder)!
-		workers << spawn d.cached_v_compile(args, output, map[string]string{})
+// host_generator returns the path of a host generator: the compiled tools/host_tools,
+// linked under the name of the generator it runs as.
+fn (d Driver) host_generator(name string) !string {
+	tools, args := d.host_tool_command('witty-host-tools', 'tools/host_tools')!
+	d.cached_v_compile(args, tools, map[string]string{}) or { return error('building ${name}: ${err}') }
+	output := d.cache_path('host', host_executable(name))
+	// A hard link: the executable reads its name from /proc/self/exe on Linux, which
+	// resolves symbolic links. A rebuilt executable is a new file, linked again.
+	tools_inode := (os.stat(tools)!).inode
+	if (os.stat(output) or { os.Stat{} }).inode != tools_inode {
+		if os.exists(output) || os.is_link(output) { os.rm(output)! }
+		os.link(tools, output)!
 	}
-	for worker in workers {
-		worker.wait()!
-	}
+	return output
 }
 
 fn (d Driver) host_tool_command(name string, folder string) !(string, []string) {

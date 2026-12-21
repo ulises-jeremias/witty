@@ -8,6 +8,8 @@ module wuffs
 #flag -I @VMODROOT/wuffs
 $if !managed_native ? {
 	#flag @VMODROOT/wuffs/wuffs_bridge.c
+	#flag @VMODROOT/wuffs/wuffs_bridge_png.c
+	#flag @VMODROOT/wuffs/wuffs_bridge_jpeg.c
 }
 #include "wuffs_bridge.h"
 

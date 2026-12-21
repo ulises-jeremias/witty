@@ -144,7 +144,10 @@ mut:
 	// discard drops the plans at the flush: the caller only needs the libraries' paths,
 	// and a later build compiles them.
 	discard bool
-	plans   []NativeLibraryPlan
+	// pinned_generated compiles against the pinned Unicode tables and help texts, without
+	// waiting for their generators; see install and build_vt_overlapped.
+	pinned_generated bool
+	plans            []NativeLibraryPlan
 }
 
 // While a batch is active, compile_native only plans each library; flush_native_batch
@@ -182,6 +185,16 @@ fn (d Driver) flush_native_batch() ! {
 	}
 }
 
+// thin_archiver names the archiver of Linux Debug builds' thin archives. GNU ar loads
+// every LLVM gold plugin it finds, each with its own libLLVM: on CI runners with several
+// LLVM versions, a cold ar took up to 7 s. Clang's llvm-ar shares the compiler's libLLVM.
+fn (d Driver) thin_archiver() string {
+	if tool := os.getenv_opt('AR') { return tool }
+	clang := resolve_executable(d.cfg.target_tool('CC', 'clang')) or { return 'ar' }
+	llvm_ar := os.join_path(os.dir(os.real_path(clang)), 'llvm-ar')
+	return if os.is_executable(llvm_ar) { llvm_ar } else { 'ar' }
+}
+
 fn native_source_size(command []string) i64 {
 	for index, arg in command {
 		if arg == '-c' && index + 1 < command.len {
@@ -210,7 +223,8 @@ fn (d Driver) finish_native_library(plan NativeLibraryPlan) !string {
 	// them: the debug information of the SIMD objects took ar 8 s to copy. Release builds,
 	// whose archives can leave the build directory, keep regular ones.
 	thin := d.cfg.target.os == 'linux' && d.cfg.mode == .debug && host_target().os == 'linux'
-	mut args := [d.cfg.target_tool('AR', 'ar'), if thin { 'rcsT' } else { 'rcs' }, archive]
+	mut args := [if thin { d.thin_archiver() } else { d.cfg.target_tool('AR', 'ar') },
+		if thin { 'rcsT' } else { 'rcs' }, archive]
 	args << objects
 	if !is_current(archive, args.join('\n')) {
 		forget_record(archive)
