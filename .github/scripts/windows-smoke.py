@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 
 
@@ -38,6 +39,29 @@ with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temp:
         raise RuntimeError("Shell did not start in the requested working directory")
     if not image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Witty did not render a terminal screenshot")
+
+    # Typed input reaches the shell through the same ConPTY write path as
+    # keystrokes. The \r is a config string escape that presses Enter.
+    typed = work / "typed.txt"
+    log = root / "input.log"
+    with open(log, "wb") as stderr, subprocess.Popen(
+        [exe, f"--working-directory={work}", "--input=raw:echo typed>typed.txt\\r",
+         "-e", env["COMSPEC"], "/d", "/q"],
+        cwd=root, env=env, stdout=stderr, stderr=stderr,
+    ) as app:
+        try:
+            for _ in range(60):
+                if typed.exists() and typed.read_bytes().strip() == b"typed":
+                    break
+                if app.poll() is not None:
+                    break
+                time.sleep(0.5)
+        finally:
+            subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"],
+                           capture_output=True, timeout=15)
+    if not typed.exists() or typed.read_bytes().strip() != b"typed":
+        print(log.read_text(errors="replace"))
+        raise RuntimeError("Typed input did not reach the shell")
 
     # Explorer starts the GUI without arguments or an attached console.
     with subprocess.Popen([exe], cwd=exe.parent, env=env,

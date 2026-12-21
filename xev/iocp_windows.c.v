@@ -848,8 +848,12 @@ fn (mut self IocpLoop) start_completion(c_ &IocpCompletion) {
 			assert u64(buf.len) <= 0xffffffff
 
 			mut count := u32(0)
-			if !C.ReadFile(c.op.fd, buf.data, u32(buf.len), &count, &c.overlapped) && C.GetLastError() != 997 {
-				immediate = iocp_result_kind(tag, .unexpected)
+			if !C.ReadFile(c.op.fd, buf.data, u32(buf.len), &count, &c.overlapped) {
+				code := C.GetLastError()
+				if code != 997 {
+					log.warn('iocp ${tag} submit failed err=${code}')
+					immediate = iocp_result_kind(tag, .unexpected)
+				}
 			}
 		}
 		IocpPReadOp {
@@ -862,8 +866,12 @@ fn (mut self IocpLoop) start_completion(c_ &IocpCompletion) {
 			c.overlapped.OffsetHigh = u32(c.op.offset >> 32)
 
 			mut count := u32(0)
-			if !C.ReadFile(c.op.fd, buf.data, u32(buf.len), &count, &c.overlapped) && C.GetLastError() != 997 {
-				immediate = iocp_result_kind(tag, .unexpected)
+			if !C.ReadFile(c.op.fd, buf.data, u32(buf.len), &count, &c.overlapped) {
+				code := C.GetLastError()
+				if code != 997 {
+					log.warn('iocp ${tag} submit failed err=${code}')
+					immediate = iocp_result_kind(tag, .unexpected)
+				}
 			}
 		}
 		IocpShutdownOp {
@@ -887,8 +895,12 @@ fn (mut self IocpLoop) start_completion(c_ &IocpCompletion) {
 			assert u64(buf.len) <= 0xffffffff
 
 			mut count := u32(0)
-			if !C.WriteFile(c.op.fd, buf.data, u32(buf.len), &count, &c.overlapped) && C.GetLastError() != 997 {
-				immediate = iocp_result_kind(tag, .unexpected)
+			if !C.WriteFile(c.op.fd, buf.data, u32(buf.len), &count, &c.overlapped) {
+				code := C.GetLastError()
+				if code != 997 {
+					log.warn('iocp ${tag} submit failed err=${code}')
+					immediate = iocp_result_kind(tag, .unexpected)
+				}
 			}
 		}
 		IocpPWriteOp {
@@ -900,8 +912,12 @@ fn (mut self IocpLoop) start_completion(c_ &IocpCompletion) {
 			c.overlapped.OffsetHigh = u32(c.op.offset >> 32)
 
 			mut count := u32(0)
-			if !C.WriteFile(c.op.fd, buf.data, u32(buf.len), &count, &c.overlapped) && C.GetLastError() != 997 {
-				immediate = iocp_result_kind(tag, .unexpected)
+			if !C.WriteFile(c.op.fd, buf.data, u32(buf.len), &count, &c.overlapped) {
+				code := C.GetLastError()
+				if code != 997 {
+					log.warn('iocp ${tag} submit failed err=${code}')
+					immediate = iocp_result_kind(tag, .unexpected)
+				}
 			}
 		}
 		IocpSendOp {
@@ -1052,9 +1068,11 @@ pub fn (mut self IocpCompletion) perform() IocpResult {
 		IocpReadOp, IocpPReadOp, IocpWriteOp, IocpPWriteOp {
 			mut n := u32(0)
 			if !C.GetOverlappedResult(self.op.fd, &self.overlapped, &n, 0) {
-				kind := if C.GetLastError() == 995 {
+				code := C.GetLastError()
+				kind := if code == 995 {
 					ErrorKind.canceled
 				} else {
+					log.warn('iocp ${tag} failed err=${code}')
 					ErrorKind.unexpected
 				}
 				// The source pread/pwrite failure paths carry read/write result tags.
