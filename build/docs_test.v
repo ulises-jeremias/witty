@@ -21,7 +21,7 @@ fn test_web_document_generators_match_witty_output() {
 		'man-keybinds':    [gen_keybind_actions(), '0e038dfb0e449902bf7b0494984d09fd2e1a3e28da297ed38009385f77f132f5']
 		'witty-1':       [pinned_version(witty_1()), 'ae4118db0107b657f73edcf9c1d6512bf11bece3794f1d716867e11141b3241c']
 		'witty-5':       [pinned_version(witty_5()), 'b57fb11cf703b1fb2d7d7c229d0062080a9e9c23312c7a23b3f2cc71a11d0693']
-		'config-help-data': [$embed_file('../configpkg/config_help.txt').to_string(), '7b42b689b5ecbe223867e9f192287c09805b7f3b5e5cc0419359a4f983660fec']
+		'config-help-data': [$embed_file('../configpkg/config_help.txt').to_string(), '6cd71f5b8a303c63c79561055f71de74f0102c861825325043e1cca48bb4af5f']
 	}
 	for name, values in cases {
 		actual := sha256.sum(values[0].bytes()).hex()

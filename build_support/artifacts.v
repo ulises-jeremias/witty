@@ -52,6 +52,13 @@ fn (d Driver) tinycc(backend string) bool {
 		&& !(d.cfg.target.os == 'linux' && d.cfg.target.arch == 'aarch64')
 }
 
+// background_v_compile compiles libwitty-vt alongside the app, whose native libraries
+// and compile come first: the app is the longer chain of a clean build.
+fn (d Driver) background_v_compile(args []string, object string) !bool {
+	lower_thread_priority(5)
+	return d.cached_v_compile(args, object, map[string]string{})
+}
+
 pub fn (d Driver) v_arguments(artifact Artifact, deps NativeDeps) ![]string {
 	return d.v_backend_arguments(artifact, deps, 'c')
 }
@@ -299,11 +306,17 @@ fn (d Driver) build_vt_overlapped(background bool, while_compiling ...fn () !) !
 	// In the background, libwitty-vt compiles while `while_compiling` builds the native
 	// libraries: its compile only names them, and its link follows that work.
 	batch.discard = background
+	// The generators reproduce the pinned Unicode tables and action help. In the
+	// background, libwitty-vt starts with the pinned files instead of after its
+	// generators; the generated files are compared with them below.
+	batch.pinned_generated = background
 	deps := d.build_native_dependencies(true) or {
 		batch.discard = false
+		batch.pinned_generated = false
 		return err
 	}
 	batch.discard = false
+	batch.pinned_generated = false
 	mut files := ['lib_vt.v', 'lib_vt_c.v']
 	if d.cfg.target.wasm() { files << 'lib_allocator_wasm32.v' }
 	source := d.stage_sources('vt', files)!
@@ -327,7 +340,7 @@ fn (d Driver) build_vt_overlapped(background bool, while_compiling ...fn () !) !
 		object := output + '.o'
 		args << ['-is_o', '-cflags', '-fPIC', '-o', object, source]
 		if background {
-			worker := spawn d.cached_v_compile(args, object, map[string]string{})
+			worker := spawn d.background_v_compile(args, object)
 			mut work_error := ''
 			for work in while_compiling {
 				work() or {
@@ -337,6 +350,13 @@ fn (d Driver) build_vt_overlapped(background bool, while_compiling ...fn () !) !
 			}
 			worker.wait()!
 			if work_error != '' { return error(work_error) }
+			if !d.generated_files_are_pinned() {
+				// Generators that produce other files: compile against theirs, as a build
+				// that waits for them does.
+				mut generated := args.clone()
+				generated.insert(1, ['-d', 'generated_unicode_tables', '-d', 'generated_help_strings'])
+				d.cached_v_compile(generated, object, map[string]string{})!
+			}
 			linked = d.link_library(object, output, deps, true)!
 		} else {
 			linked = d.compile_vt_object(args, object, output, deps)!

@@ -3135,3 +3135,4 @@ Changing this configuration requires a full restart of
 Witty to take effect.
 
 This only works on macOS since only macOS has an auto-update feature.
+__end

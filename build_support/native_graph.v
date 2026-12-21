@@ -82,8 +82,11 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 		arguments: native_arguments
 	}
 	mut deps := NativeDeps{}
-	d.generate_unicode_tables()!
-	deps.defines << 'generated_unicode_tables'
+	pinned := unsafe { &NativeBatch(native_batch) }.pinned_generated
+	if !pinned {
+		d.generate_unicode_tables()!
+		deps.defines << 'generated_unicode_tables'
+	}
 	if !vt_only {
 		// The frame data generator links its own copy of zlib as soon as it is compiled,
 		// so it runs before the native libraries are batched.
@@ -132,9 +135,14 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 		deps.defines << 'compiled_metallib'
 	}
 	d.stage_native_headers()!
+	// Wuffs' generated decoders are the longest C compile of a clean build: its base
+	// module and each decoder compile concurrently, and Debug builds leave out their
+	// debug information, as they do simdutf's.
 	deps.archives << d.compile_native('wuffs', os.join_path(d.cfg.root, 'wuffs'), [
 		'wuffs_bridge.c',
-	], cc, [])!
+		'wuffs_bridge_png.c',
+		'wuffs_bridge_jpeg.c',
+	], cc, if d.cfg.mode == .debug { ['-g0'] } else { []string{} })!
 	deps.archives << d.compile_native('stb', os.join_path(d.cfg.root, 'stb'), [
 		'stb_bridge.c',
 	], cc, [])!
@@ -242,9 +250,14 @@ pub fn (d Driver) build_native_dependencies(vt_only bool) !NativeDeps {
 		deps.archives << d.compile_native('intl', native_libintl.source_root(d.cfg.root),
 			native_libintl.sources[..], cc, native_libintl.flags(d.cfg.root))!
 	}
+	// libwitty-vt links the V runtime's collector after the app: compile it with the
+	// native libraries instead of alone at the end.
+	if !vt_only && d.overlaps_vt_with_app() { d.runtime_archive()! }
 	d.flush_native_batch()!
-	d.generate_help_strings()!
-	deps.defines << 'generated_help_strings'
+	if !pinned {
+		d.generate_help_strings()!
+		deps.defines << 'generated_help_strings'
+	}
 	return deps
 }
 
@@ -259,6 +272,9 @@ pub fn (d Driver) build_simd(options NativeCompileOptions) ![]string {
 		// Debug builds compile the SIMD kernels for the baseline target only, instead of
 		// once per instruction set; dynamic dispatch then selects that one.
 		flags << '-DHWY_COMPILE_ONLY_STATIC=1'
+		// Highway's templates make most of the kernels' debug information; line tables
+		// keep backtraces and source stepping.
+		flags << '-gline-tables-only'
 	}
 	mut result := [
 		d.compile_native('witty-simd', root, ['simd/base64.cpp', 'simd/codepoint_width.cpp',
