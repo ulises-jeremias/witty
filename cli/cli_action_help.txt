@@ -187,13 +187,6 @@ Flags:
 
   * `--config-file`: can be passed to validate a specific target config file in
     a non-default location
-@@crash-report
-The `crash-report` command is used to inspect and send crash reports.
-
-When executed without any arguments, this will list existing crash reports.
-
-This command currently only supports listing crash reports. Viewing
-and sending crash reports is unimplemented and will be added in the future.
 @@show-face
 The `show-face` command shows what font face Witty will use to render a
 specific codepoint. Note that this command does not take into consideration
@@ -216,6 +209,13 @@ Flags:
   * `--presentation`: If set, force searching for a specific presentation
     style. Valid options are `text` and `emoji`. If unset, the presentation
     style of a codepoint will be inferred from the Unicode standard.
+@@crash-report
+The `crash-report` command is used to inspect and send crash reports.
+
+When executed without any arguments, this will list existing crash reports.
+
+This command currently only supports listing crash reports. Viewing
+and sending crash reports is unimplemented and will be added in the future.
 @@boo
 The `boo` command is used to display the animation from the Witty website in the terminal
 @@new-window
@@ -231,3 +231,4 @@ Flags:
   * `-e`: Run the remaining arguments as a command.
 
 Available since: 1.2.0
+@@__end

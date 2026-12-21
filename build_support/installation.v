@@ -18,16 +18,30 @@ pub fn (d Driver) install_benchmarks() ! {
 // artifacts are independent of whether the runtime produces an app or library.
 pub fn (d Driver) install() ! {
 	if d.overlaps_vt_with_app() {
-		d.prebuild_host_generators()!
-		// libwitty-vt compiles while the native libraries, which include its own, and the
-		// app build; it links after them.
+		// libwitty-vt compiles while the host generators, the native libraries, which
+		// include its own, and the app build; it links after them.
 		d.build_vt_overlapped(true, fn [d] () ! {
-			deps := d.build_native_dependencies(false)!
-			executable := d.build_executable(deps)!
+			// The generators reproduce pinned files, so the native libraries and the app
+			// start with those; the generators, and then the resources and locales, which
+			// need none of the compiled code, run alongside.
+			generators := spawn d.generate_and_install_resources()
+			mut batch := unsafe { &NativeBatch(native_batch) }
+			batch.pinned_generated = true
+			mut deps := d.build_native_dependencies(false) or {
+				batch.pinned_generated = false
+				return err
+			}
+			batch.pinned_generated = false
+			mut executable := d.build_executable(deps)!
+			generators.wait()!
+			if !d.generated_files_are_pinned() {
+				// Generators that produce other files: build against theirs, as a build
+				// that waits for them does.
+				deps.defines << ['generated_unicode_tables', 'generated_help_strings']
+				executable = d.build_executable(deps)!
+			}
 			d.install_file(executable, 'bin/' + os.base(executable))!
 		})!
-		d.install_resources()!
-		d.install_locales()!
 		d.install_docs()!
 		if d.cfg.emit_webdata { d.install_webdata()! }
 		return
@@ -76,4 +90,15 @@ fn (d Driver) overlaps_vt_with_app() bool {
 	return d.cfg.target.os == 'linux' && d.cfg.app_runtime != 'none' && d.cfg.emit_exe
 		&& !d.cfg.emit_bench && !d.cfg.emit_helpgen && !d.cfg.emit_unicode_table_gen
 		&& !d.cfg.emit_test_exe
+}
+
+// generate_and_install_resources runs the host generators, then installs the resources
+// and locales. Nothing waits for them while they run: their compiles yield the CPUs.
+fn (d Driver) generate_and_install_resources() ! {
+	lower_thread_priority(10)
+	d.prebuild_host_generators()!
+	d.generate_unicode_tables()!
+	d.generate_help_strings()!
+	d.install_resources()!
+	d.install_locales()!
 }

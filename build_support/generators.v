@@ -56,3 +56,22 @@ pub fn (d Driver) install_unicode_generators() ! {
 	d.generate_unicode_tables()!
 	for name in ['props-unigen', 'symbols-unigen'] { d.install_file(d.cache_path('host', host_executable(name)), 'bin/' + host_executable(name))! }
 }
+
+// generated_files_are_pinned reports whether the generated files that the app and
+// libwitty-vt embed, the Unicode tables and the help texts, are the pinned ones.
+fn (d Driver) generated_files_are_pinned() bool {
+	for generated, pinned in {
+		'unicode-tables.bin':      'unicode/tables.bin'
+		'keybind_action_help.txt': 'input/keybind_action_help.txt'
+		'cli_action_help.txt':     'cli/cli_action_help.txt'
+		'config_help.txt':         'configpkg/config_help.txt'
+	} {
+		a := os.read_bytes(d.cache_path('generated', generated)) or { return false }
+		b := os.read_bytes(os.join_path(d.cfg.root, pinned)) or { return false }
+		if a != b {
+			if os.getenv('WITTY_BUILD_VERBOSE') != '' { eprintln('generated ${generated} differs from ${pinned}') }
+			return false
+		}
+	}
+	return true
+}
