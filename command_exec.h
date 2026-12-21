@@ -65,6 +65,10 @@ static inline DWORD witty_command_start_windows(
         }
         startup.lpAttributeList = attributes;
         startup.StartupInfo.cb = sizeof(STARTUPINFOEXW);
+        /* Without explicit (null) std handles, a child of a parent whose
+         * stdio is redirected inherits those handles instead of attaching
+         * to the pseudo console, so the shell never sees typed input. */
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         flags |= EXTENDED_STARTUPINFO_PRESENT;
         inherit_handles = FALSE;
     } else {
