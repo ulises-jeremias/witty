@@ -85,12 +85,17 @@ fn (d Driver) host_generator(name string) !string {
 	tools, args := d.host_tool_command('witty-host-tools', 'tools/host_tools')!
 	d.cached_v_compile(args, tools, map[string]string{}) or { return error('building ${name}: ${err}') }
 	output := d.cache_path('host', host_executable(name))
-	// A hard link: the executable reads its name from /proc/self/exe on Linux, which
-	// resolves symbolic links. A rebuilt executable is a new file, linked again.
-	tools_inode := (os.stat(tools)!).inode
-	if (os.stat(output) or { os.Stat{} }).inode != tools_inode {
-		if os.exists(output) || os.is_link(output) { os.rm(output)! }
-		os.link(tools, output)!
+	$if windows {
+		// Windows reports no inode numbers to tell a stale link from a current one.
+		copy_if_changed(tools, output)!
+	} $else {
+		// A hard link: the executable reads its name from /proc/self/exe on Linux, which
+		// resolves symbolic links. A rebuilt executable is a new file, linked again.
+		tools_inode := (os.stat(tools)!).inode
+		if !os.exists(output) || (os.stat(output) or { os.Stat{} }).inode != tools_inode {
+			if os.exists(output) || os.is_link(output) { os.rm(output)! }
+			os.link(tools, output)!
+		}
 	}
 	return output
 }
