@@ -134,7 +134,9 @@ pub fn (mut self Exec) thread_enter(mut io Termio, mut td ThreadData) ! {
 	}
 
 	// Setup our stream so that we can write.
-	stream := xev.Stream.init_fd(pty_fds.write)
+	// The pinned compiler passes the address of a bare voidptr alias to a
+	// static voidptr parameter, so cast the Windows handle explicitly.
+	stream := xev.Stream.init_fd($if windows { voidptr(pty_fds.write) } $else { pty_fds.write })
 	defer {
 		if !ok {
 			stream.deinit()
