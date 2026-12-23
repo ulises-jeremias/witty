@@ -46,7 +46,7 @@ def get_items_for_files(name, files):
     paths = get_paths_to_open(files)
     if paths:
         item = Nautilus.MenuItem(name=name, label='Open in Witty',
-            icon='com.alexander.witty')
+            icon='com.witty_terminal.witty')
         item.connect('activate', open_in_witty_activated, paths)
         return [item]
     else:

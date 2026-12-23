@@ -838,15 +838,34 @@ pub fn (mut t Termio) process_output(buf []u8) {
 	defer {
 		t.renderer_state.mutex.unlock()
 	}
-	t.process_output_locked(buf)
+	t.process_output_locked(buf, true)
 }
 
-// process_output_locked processes output from readdata but the lock is
-// already held.
-fn (mut t Termio) process_output_locked(buf []u8) {
-	// Schedule a render. We can call this first because we have the lock.
+// process_output_batch processes a drained batch of PTY output under a single
+// renderer_state.mutex lock and coalesces renderer_wakeup to once per batch.
+pub fn (mut t Termio) process_output_batch(buf []u8) {
+	if buf.len == 0 {
+		return
+	}
+	{
+		t.renderer_state.mutex.lock()
+		defer {
+			t.renderer_state.mutex.unlock()
+		}
+		t.process_output_locked(buf, false)
+	}
 	t.terminal_stream.handler.queue_render() or {
-		panic('unreachable: renderer wakeup failed while processing output: ${err}')
+		panic('unreachable: renderer wakeup failed while processing output batch: ${err}')
+	}
+}
+
+// process_output_locked processes output from readdata while the lock is held.
+fn (mut t Termio) process_output_locked(buf []u8, wake_inside_lock bool) {
+	if wake_inside_lock {
+		// Schedule a render. We can call this first because we have the lock.
+		t.terminal_stream.handler.queue_render() or {
+			panic('unreachable: renderer wakeup failed while processing output: ${err}')
+		}
 	}
 
 	// Whenever a character is typed, we ensure the cursor is in the

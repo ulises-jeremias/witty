@@ -16,7 +16,19 @@ $if (linux || windows) && !vinix ? {
 
 	fn (mut pane Pane) destroy_presentation() {}
 
-	fn initial_window_scale() f64 { return ui.scale() }
+	fn initial_window_scale() f64 {
+		raw := ui.scale()
+		$if linux {
+			x11_scale := linux_x11_scale()
+			if raw <= 0 || raw != raw {
+				return x11_scale
+			}
+			if raw == 1.0 && x11_scale > 1.0 {
+				return x11_scale
+			}
+		}
+		return if raw > 0 && raw == raw { raw } else { 1.0 }
+	}
 
 	fn quit_window() { ui.quit() }
 

@@ -189,10 +189,10 @@ pub fn (d Driver) install_resources() ! {
 fn (d Driver) install_linux_resources() ! {
 	debug := d.cfg.mode in [.debug, .release_safe]
 	name := 'Witty${if debug { ' (Debug)' } else { '' }}'
-	app_id := 'com.alexander.witty${if debug { '-debug' } else { '' }}'
+	app_id := 'com.witty_terminal.witty${if debug { '-debug' } else { '' }}'
 	templates := {
 		'app.desktop.in': 'share/applications/${app_id}.desktop'
-		'com.alexander.witty.metainfo.xml.in': 'share/metainfo/${app_id}.metainfo.xml'
+		'com.witty_terminal.witty.metainfo.xml.in': 'share/metainfo/${app_id}.metainfo.xml'
 	}
 	for source, destination in templates {
 		text := os.read_file(os.join_path(d.cfg.root, 'build_assets', 'dist', 'linux', source))!
@@ -200,18 +200,18 @@ fn (d Driver) install_linux_resources() ! {
 			.replace('@EXECUTABLE@', os.join_path(d.cfg.prefix, 'bin', buildcfg.cli_command)))!
 	}
 	for source, destination in {
-		'witty_dolphin.desktop': 'share/kio/servicemenus/com.alexander.witty.desktop'
+		'witty_dolphin.desktop': 'share/kio/servicemenus/com.witty_terminal.witty.desktop'
 		'witty_nautilus.py': 'share/nautilus-python/extensions/witty.py'
 	} { d.install_file(os.join_path(d.cfg.root, 'build_assets', 'dist', 'linux', source), destination)! }
 	mut icons := {'16': '16x16', '32': '32x32', '128': '128x128', '256': '256x256', '512': '512x512'}
 	if !d.cfg.flatpak { icons['1024'] = '1024x1024' }
 	for source, size in icons {
 		d.install_file(os.join_path(d.cfg.root, 'images', 'gnome', '${source}.png'),
-			'share/icons/hicolor/${size}/apps/com.alexander.witty.png')!
+			'share/icons/hicolor/${size}/apps/com.witty_terminal.witty.png')!
 	}
 	for source, size in {'32': '16x16@2'} {
 		d.install_file(os.join_path(d.cfg.root, 'images', 'gnome', '${source}.png'),
-			'share/icons/hicolor/${size}/apps/com.alexander.witty.png')!
+			'share/icons/hicolor/${size}/apps/com.witty_terminal.witty.png')!
 	}
 }
 

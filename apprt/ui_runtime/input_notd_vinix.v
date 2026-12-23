@@ -38,6 +38,17 @@ fn physical_key(code gg.KeyCode) input.Key {
 	return input.key_from_name(name) or { input.Key.unidentified }
 }
 
+// is_non_text_key reports keys and modified chords that never produce a
+// paired printable .char event and must be dispatched immediately without
+// waiting in pending_key.
+pub fn is_non_text_key(code gg.KeyCode, mods input.Mods) bool {
+	if (mods.ctrl() && !mods.alt()) || mods.super_() {
+		return true
+	}
+	n := int(code)
+	return n == 0 || n == 161 || n == 162 || (n >= 256 && n <= 319) || n == 335 || n >= 340
+}
+
 fn key_event(event &gg.Event) input.KeyEvent {
 	code := int(event.key_code)
 	unshifted := if code >= 65 && code <= 90 {
@@ -61,9 +72,13 @@ fn key_event(event &gg.Event) input.KeyEvent {
 	}
 }
 
+pub fn dispatch_window_event(event &gg.Event) bool {
+	return window_event(event)
+}
+
 fn window_event(event &gg.Event) bool {
 	mut app := g_app
-	if !app.ready { return false }
+	if app == unsafe { nil } || !app.ready { return false }
 	if event.typ != .char { app.flush_pending_key('') }
 	match event.typ {
 		.focused, .unfocused {
@@ -71,8 +86,11 @@ fn window_event(event &gg.Event) bool {
 			app.core.focus_event(app.focused)
 			app.apply_focus()
 			if !app.focused {
+				app.update_preedit(none)
 				app.mouse_buttons = 0
 				app.mouse_pane = 0
+				app.scrollbar_dragging = false
+				app.scrollbar_drag_pane = 0
 			}
 			return false
 		}
@@ -87,6 +105,7 @@ fn window_event(event &gg.Event) bool {
 		else {}
 	}
 	if event.typ == .key_down && event.key_code == .escape {
+		app.update_preedit(none)
 		if app.dialog != none || app.palette || app.context_menu != none {
 			app.dialog = none
 			app.palette = false
@@ -112,7 +131,7 @@ fn window_event(event &gg.Event) bool {
 		match event.typ {
 			.key_down {
 				mods := input.Mods.from_int(u16(event.modifiers & 0x0f))
-				if (mods.ctrl() && !mods.alt()) || mods.super_() || event.key_code == .escape {
+				if is_non_text_key(event.key_code, mods) {
 					app.dispatch_key(key_event(event))
 				} else {
 					app.pending_key = key_event(event)
@@ -121,6 +140,7 @@ fn window_event(event &gg.Event) bool {
 			.key_up { app.dispatch_key(key_event(event)) }
 			.char {
 				if event.char_code >= 32 && event.char_code != 127 {
+					app.update_preedit(none)
 					text := rune(event.char_code).str()
 					if _ := app.pending_key {
 						app.flush_pending_key(text)

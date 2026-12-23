@@ -6,6 +6,6 @@ Actions=RunWittyDir
 
 [Desktop Action RunWittyDir]
 Name=Open Witty Here
-Icon=com.alexander.witty
+Icon=com.witty_terminal.witty
 Exec=witty --working-directory=%F
 

@@ -24,7 +24,9 @@ mut:
 	inspector    bool
 	progress     ?u8
 	scrollbar    terminal.Scrollbar
-	cursor PaneCursor
+	hover_url    string
+	has_preedit  bool
+	cursor       PaneCursor
 	presentation PanePresentation
 }
 

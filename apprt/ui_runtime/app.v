@@ -33,11 +33,14 @@ mut:
 	palette          bool
 	palette_query    string
 	context_menu     ?ui.Rect
-	toast            string
-	toast_timer      ui.TimerId
-	pending_key      ?input.KeyEvent
-	mouse_pane       int
-	mouse_buttons    u32
+	toast                 string
+	toast_timer           ui.TimerId
+	pending_key           ?input.KeyEvent
+	mouse_pane            int
+	mouse_buttons         u32
+	scrollbar_dragging    bool
+	scrollbar_drag_pane   int
+	scrollbar_drag_offset f64
 }
 
 __global g_app = &App(unsafe { nil })
@@ -58,13 +61,24 @@ pub fn run(mut terminal core.App, path string, delay f64) ! {
 	app.runtime.user_data = app
 	g_app = app
 	defer {
+		stop_reload_signal()
 		g_app = unsafe { nil }
 	}
+	_ = start_reload_signal(ui.request_refresh)
 	run_window(mut app)
 	if err := app.failure { return err }
 	if !app.started { return error('UI could not open a terminal window') }
 	if path != '' && !app.capture_complete {
 		return error('terminal closed before screenshot')
+	}
+}
+
+pub fn default_window_class() string {
+	debug := buildcfg.mode_string in ['Debug', 'ReleaseSafe']
+	$if linux {
+		return if debug { 'com.witty_terminal.witty-debug' } else { 'com.witty_terminal.witty' }
+	} $else {
+		return if debug { 'com.alexander.witty-debug' } else { 'com.alexander.witty' }
 	}
 }
 
@@ -85,9 +99,7 @@ fn window_ready(_ voidptr) {
 	app.ready = true
 	app.started = true
 	app.core.focus_event(true)
-	identify_window(app.runtime.config.class or {
-		if buildcfg.mode_string in ['Debug', 'ReleaseSafe'] { 'com.alexander.witty-debug' } else { 'com.alexander.witty' }
-	})
+	identify_window(app.runtime.config.class or { default_window_class() })
 	app.new_tab(none) or {
 		app.failure = err
 		quit_window()
@@ -111,6 +123,7 @@ fn config_diagnostics(config &configpkg.Config) ?string {
 }
 
 fn window_cleanup() {
+	stop_reload_signal()
 	mut app := g_app
 	app.ready = false
 	$if macos {
@@ -139,9 +152,23 @@ fn wakeup(_ voidptr) {
 	ui.request_refresh()
 }
 
+fn (mut app App) reload_config_from_signal() {
+	_ = app.app_action(apprt.RuntimeAction{
+		action: .reload_config
+		target: apprt.Target(apprt.AppTarget{})
+		data:   apprt.ActionValue(apprt.ReloadConfig{ soft: false })
+	}) or {
+		log.warn('config reload on SIGUSR2 failed: ${err}')
+		false
+	}
+}
+
 fn build_screen() ui.Element {
 	mut app := g_app
 	if app.ready {
+		if consume_reload_signal() {
+			app.reload_config_from_signal()
+		}
 		app.flush_pending_key('')
 		app.core.tick(mut app.runtime) or { log.error('terminal update failed: ${err}') }
 	}

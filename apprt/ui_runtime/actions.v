@@ -205,6 +205,16 @@ fn (mut app App) pane_action(mut pane Pane, event apprt.RuntimeAction) !bool {
 		.mouse_shape {
 			if data is terminal.MouseShape {
 				pane.set_mouse_shape(data)
+				if current := app.active_pane() {
+					if current.id == pane.id {
+						update_mouse_cursor(pane.cursor)
+					}
+				}
+			}
+		}
+		.mouse_over_link {
+			if data is apprt.MouseOverLink {
+				pane.hover_url = data.url.clone()
 			}
 		}
 

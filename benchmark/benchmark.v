@@ -630,10 +630,11 @@ fn terminal_parser_step(ptr voidptr) ! {
 pub struct TerminalStream {
 pub:
 	opts TerminalStreamOptions
-mut:
+pub mut:
 	terminal terminal.Terminal
 	stream   terminal.Stream[TerminalStreamHandler]
-	data     DataFile
+mut:
+	data DataFile
 }
 
 pub fn TerminalStream.create(opts TerminalStreamOptions) !&TerminalStream {
@@ -647,13 +648,17 @@ pub fn TerminalStream.create(opts TerminalStreamOptions) !&TerminalStream {
 	// The source's stream holds a pointer to the handler stored beside it;
 	// the V stream stores the handler value, which holds the same pointer.
 	ptr.stream = terminal.Stream.init[TerminalStreamHandler](TerminalStreamHandler{
-		t: &ptr.terminal
+		t:        &ptr.terminal
+		readonly: terminal.ReadonlyHandler{
+			terminal: &ptr.terminal
+		}
 	})
 	return ptr
 }
 
 pub fn (mut self TerminalStream) destroy() {
 	self.data.close()
+	self.stream.deinit()
 	self.terminal.deinit()
 }
 
@@ -693,7 +698,7 @@ fn terminal_stream_step(ptr voidptr) ! {
 		return
 	}
 
-	mut buf := []u8{len: 4096}
+	mut buf := []u8{len: 65536}
 	for {
 		n := self.data.read(mut buf)!
 		if n == 0 {
@@ -706,12 +711,12 @@ fn terminal_stream_step(ptr voidptr) ! {
 	}
 }
 
-// Implements the handler interface for the terminal.Stream.
-// We should expand this to include more operations to make
-// our benchmark more realistic.
-struct TerminalStreamHandler {
-mut:
-	t &terminal.Terminal = unsafe { nil }
+// TerminalStreamHandler dispatches VT stream actions against the target terminal
+// so +terminal-stream exercises realistic terminal workloads.
+pub struct TerminalStreamHandler {
+pub mut:
+	t        &terminal.Terminal = unsafe { nil }
+	readonly terminal.ReadonlyHandler
 }
 
 @[inline]
@@ -720,17 +725,21 @@ pub fn (mut self TerminalStreamHandler) vt_print(value terminal.ActionPrint) ! {
 }
 
 pub fn (mut self TerminalStreamHandler) vt(action terminal.ActionKey, value terminal.ActionValue) ! {
-	match action {
-		.print {
-			if value is terminal.ActionPrint {
-				self.vt_print(value)!
-			}
-		}
-		else {}
+	if self.readonly.terminal == unsafe { nil } && self.t != unsafe { nil } {
+		self.readonly.terminal = self.t
 	}
+	if action == .print {
+		if value is terminal.ActionPrint {
+			self.vt_print(value)!
+		}
+		return
+	}
+	self.readonly.vt(action, value)!
 }
 
-pub fn (mut self TerminalStreamHandler) deinit() {}
+pub fn (mut self TerminalStreamHandler) deinit() {
+	self.readonly.deinit()
+}
 
 @[heap]
 pub struct ScreenClone {

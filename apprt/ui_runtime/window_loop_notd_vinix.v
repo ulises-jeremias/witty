@@ -75,10 +75,21 @@ fn render_pane(id string, _ ui.Rect, scale f64, _ f64) {
 	if app.tabs.len == 0 { return }
 	// Backends using the previous layout may still report the old tab's panes.
 	mut pane := app.tabs[app.active_tab].pane_by_id(id.all_after('terminal-').int()) or { return }
-	app.draw(mut pane, scale) or {
+	effective_scale := sanitize_render_scale(scale)
+	app.draw(mut pane, effective_scale) or {
 		app.failure = err
 		quit_window()
 	}
+}
+
+pub fn sanitize_render_scale(scale f64) f64 {
+	if scale != scale || scale <= 0 {
+		fallback := initial_window_scale()
+		return if fallback > 0 && fallback == fallback { fallback } else { 1.0 }
+	}
+	if scale < 0.5 { return 0.5 }
+	if scale > 8.0 { return 8.0 }
+	return scale
 }
 
 fn (mut app App) draw(mut pane Pane, scale f64) ! {
@@ -114,5 +125,7 @@ mut:
 fn pane_element(mut pane Pane, frame ui.Rect) ui.Element {
 	return ui.opengl(pane.element_id(), frame)
 }
+
+fn default_arrow_cursor() PaneCursor { return PaneCursor{ shape: .arrow } }
 
 fn update_mouse_cursor(cursor PaneCursor) { sapp.set_mouse_cursor(cursor.shape) }

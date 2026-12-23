@@ -46,6 +46,11 @@ fn (mut app App) screen(bounds ui.Rect) ui.Element {
 		layout_panes(&tab.tree, root, ui.rect(0, top, bounds.width,
 			math.max(1, bounds.height - top)), app.runtime.config.scrollbar != .never, mut children)
 		if current := app.active_pane() {
+			if current.hover_url != '' {
+				preview_w := math.max(1, math.min(bounds.width - 24, 520))
+				children << ui.view('link-preview', ui.rect(12, bounds.height - 30, preview_w, 22),
+					panel, [ui.label('', current.hover_url, ui.rect(8, 0, preview_w - 16, 22), foreground)])
+			}
 			if current.search { children << current.find_panel() }
 		}
 	}
@@ -166,6 +171,29 @@ fn (pane &Pane) scrollbar_frame() ?ui.Rect {
 	height := math.max(12, frame.height * f64(scroll.len) / f64(scroll.total))
 	offset := (frame.height - height) * f64(scroll.offset) / f64(scroll.total - scroll.len)
 	return ui.rect(frame.x + frame.width - 6, frame.y + offset, 5, height)
+}
+
+fn (pane &Pane) scrollbar_track() ?ui.Rect {
+	if pane.scrollbar_frame() == none { return none }
+	frame := pane.frame
+	width := math.min(12, frame.width)
+	return ui.rect(frame.x + frame.width - width, frame.y, width, frame.height)
+}
+
+pub fn scrollbar_row_for_y(pane &Pane, thumb_y f64) int {
+	scroll := pane.scrollbar
+	if scroll.total <= scroll.len || scroll.len == 0 { return 0 }
+	frame := pane.frame
+	thumb_height := math.max(12, frame.height * f64(scroll.len) / f64(scroll.total))
+	track_span := frame.height - thumb_height
+	if track_span <= 0 { return 0 }
+	ratio := math.max(0.0, math.min(1.0, (thumb_y - frame.y) / track_span))
+	max_offset := scroll.total - scroll.len
+	return int(math.round(ratio * f64(max_offset)))
+}
+
+fn rect_contains(rect ui.Rect, x f64, y f64) bool {
+	return x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height
 }
 
 fn (pane &Pane) find_rect() ui.Rect {

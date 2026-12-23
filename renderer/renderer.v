@@ -936,6 +936,11 @@ pub mut:
 	bg_image_buffer_modified uint
 	target_config_modified   uint
 
+	// Reused per-frame scratch buffers to avoid heap allocations in update_frame.
+	links_scratch             terminal.CellSet = terminal.CellSet(map[u64]bool{})
+	search_highlights_scratch []terminal.RenderFlattenedHighlight
+	selected_highlight_scratch []terminal.RenderFlattenedHighlight = []terminal.RenderFlattenedHighlight{len: 1}
+
 	// Health of the most recently completed frame.
 	health Health = .healthy
 }
@@ -1190,7 +1195,6 @@ fn (mut self Renderer) update_font_grid_uniforms() {
 // Data we extract out of the critical area.
 struct UpdateFrameCritical {
 mut:
-	links            terminal.CellSet
 	mouse            RenderMouse
 	preedit          ?RenderPreedit
 	scrollbar        terminal.Scrollbar
@@ -1217,8 +1221,10 @@ pub fn (mut self Renderer) update_frame(state &RenderState, cursor_blink_visible
 
 	// Outside the critical area we can update our links to contain
 	// our regex results.
-	self.config.links.render_cell_map(mut critical.links, &self.terminal_state, state.mouse.point,
-		state.mouse.mods) or { log.warn('error searching for regex links err=${err}') }
+	self.config.links.render_cell_map(mut self.links_scratch, &self.terminal_state,
+		state.mouse.point, state.mouse.mods) or {
+		log.warn('error searching for regex links err=${err}')
+	}
 
 	// Clear our highlight state and update. The order matters: selected
 	// highlights are appended first and therefore take visual priority.
@@ -1228,7 +1234,7 @@ pub fn (mut self Renderer) update_frame(state &RenderState, cursor_blink_visible
 		mut any_dirty := false
 		for mut r in self.terminal_state.row_data {
 			if r.highlights.len > 0 {
-				r.highlights = []
+				r.highlights.clear()
 				r.dirty = true
 				any_dirty = true
 			}
@@ -1238,18 +1244,20 @@ pub fn (mut self Renderer) update_frame(state &RenderState, cursor_blink_visible
 		}
 
 		if selected := self.search_selected_match {
-			converted := render_flattened_highlight(selected)
-			self.terminal_state.update_highlights_flattened(u8(HighlightTag.search_match_selected), [
-				converted,
-			])
+			if self.selected_highlight_scratch.len != 1 {
+				self.selected_highlight_scratch = []terminal.RenderFlattenedHighlight{len: 1}
+			}
+			self.selected_highlight_scratch[0] = render_flattened_highlight(selected)
+			self.terminal_state.update_highlights_flattened(u8(HighlightTag.search_match_selected),
+				self.selected_highlight_scratch)
 		}
 		if self.search_matches.len > 0 {
-			mut converted := []terminal.RenderFlattenedHighlight{cap: self.search_matches.len}
+			self.search_highlights_scratch.clear()
 			for match_ in self.search_matches {
-				converted << render_flattened_highlight(match_)
+				self.search_highlights_scratch << render_flattened_highlight(match_)
 			}
 			self.terminal_state.update_highlights_flattened(u8(HighlightTag.search_match),
-				converted)
+				self.search_highlights_scratch)
 		}
 	}
 
@@ -1268,7 +1276,7 @@ pub fn (mut self Renderer) update_frame(state &RenderState, cursor_blink_visible
 		focused:       self.focused
 		blink_visible: cursor_blink_visible
 	})
-	self.rebuild_cells(critical.preedit, cs, &critical.links) or {
+	self.rebuild_cells(critical.preedit, cs, &self.links_scratch) or {
 		// This means we weren't able to allocate our buffer to update the
 		// cells. In this case, we continue with our old buffer.
 		log.warn('error rebuilding GPU cells err=${err}')
@@ -1397,21 +1405,29 @@ fn (mut self Renderer) update_frame_critical(state &RenderState) ?UpdateFrameCri
 
 	// Get our OSC8 links we're hovering if we have a mouse.
 	// This requires terminal state because of URLs.
-	mut links := terminal.CellSet(map[u64]bool{})
+	if self.links_scratch.len > 0 {
+		self.links_scratch.clear()
+	}
 	if vp := state.mouse.point {
 		// If the right mods aren't pressed, then we can't match.
 		if state.mouse.mods.equal(input.ctrl_or_super_mods(input.Mods{})) {
-			links = self.terminal_state.link_cells(terminal.Coordinate{
+			hover_links := self.terminal_state.link_cells(terminal.Coordinate{
 				x: u16(vp.x)
 				y: u32(vp.y)
 			})
+			for k, v in hover_links {
+				self.links_scratch[k] = v
+			}
 		}
 	}
 
-	overlay_features := state.inspector_overlay_features()
+	overlay_features := if isnil(state.inspector) {
+		[]OverlayFeature{}
+	} else {
+		state.inspector_overlay_features()
+	}
 
 	return UpdateFrameCritical{
-		links:            links
 		mouse:            state.mouse
 		preedit:          preedit
 		scrollbar:        scrollbar
@@ -2297,8 +2313,16 @@ fn (mut self Renderer) rebuild_row(y u16, row &terminal.RenderRow, preedit_range
 	mut run_iter := self.font_shaper.run_iterator(run_opts)
 	first_run := run_iter.next()!
 	mut shaper_run := first_run.get()
-	mut shaper_cells := ?[]font.ShapeCell(none)
+	mut shaper_cells := []font.ShapeCell{}
+	mut has_shaper_cells := false
 	mut shaper_cells_i := 0
+	has_links := links.len > 0
+	preedit_on_row := if range := preedit_range { range.y == y } else { false }
+	preedit_start := if range := preedit_range { range.x[0] } else { u16(0) }
+	preedit_end := if range := preedit_range { range.x[1] } else { u16(0) }
+	has_selection := row.selection != none
+	sel_range := row.selection or { [u16(0), 0]! }
+	has_highlights := row.highlights.len > 0
 
 	// On primary screen, we still apply vertical padding extension under
 	// certain conditions we feel are safe.
@@ -2322,28 +2346,26 @@ fn (mut self Renderer) rebuild_row(y u16, row &terminal.RenderRow, preedit_range
 
 		// Preedit glyphs are emitted separately. Catch up the run/cell positions
 		// once on leaving the range, exactly as generic.zig rebuildRow does.
-		if range := preedit_range {
-			if range.y == y && u16(x) >= range.x[0] {
-				if u16(x) <= range.x[1] {
-					continue
+		if preedit_on_row && u16(x) >= preedit_start {
+			if u16(x) <= preedit_end {
+				continue
+			}
+			if x == int(preedit_end) + 1 {
+				for {
+					run := shaper_run or { break }
+					if int(run.offset) + int(run.cells) > x { break }
+					next := run_iter.next()!
+					shaper_run = next.get()
+					has_shaper_cells = false
+					shaper_cells_i = 0
 				}
-				if x == int(range.x[1]) + 1 {
-					for {
-						run := shaper_run or { break }
-						if int(run.offset) + int(run.cells) > x { break }
-						next := run_iter.next()!
-						shaper_run = next.get()
-						shaper_cells = none
-						shaper_cells_i = 0
+				if run := shaper_run {
+					if !has_shaper_cells {
+						shaper_cells = unsafe { self.shape_text_run(run)! }
+						has_shaper_cells = true
 					}
-					if run := shaper_run {
-						if shaper_cells == none {
-							shaper_cells = unsafe { self.shape_text_run(run)! }
-						}
-						shaped_cells := shaper_cells or { panic('preedit run was not shaped') }
-						for shaper_cells_i < shaped_cells.len && int(run.offset) + int(shaped_cells[shaper_cells_i].x) < x {
-							shaper_cells_i++
-						}
+					for shaper_cells_i < shaper_cells.len && int(run.offset) + int(shaper_cells[shaper_cells_i].x) < x {
+						shaper_cells_i++
 					}
 				}
 			}
@@ -2358,14 +2380,12 @@ fn (mut self Renderer) rebuild_row(y u16, row &terminal.RenderRow, preedit_range
 		mut selected := CellSelected.false_
 
 		// Selection should take the highest precedence.
-		if sel := row.selection {
-			if x_compare >= sel[0] && x_compare <= sel[1] {
-				selected = .selection
-			}
+		if has_selection && x_compare >= sel_range[0] && x_compare <= sel_range[1] {
+			selected = .selection
 		}
 
 		// If we're highlighted, then we're selected.
-		if selected == .false_ {
+		if selected == .false_ && has_highlights {
 			for hl in row.highlights {
 				if x_compare >= hl.range[0] && x_compare <= hl.range[1] {
 					selected = match unsafe { HighlightTag(hl.tag) } {
@@ -2421,7 +2441,7 @@ fn (mut self Renderer) rebuild_row(y u16, row &terminal.RenderRow, preedit_range
 		// Give links a single underline, unless they already have an
 		// underline, in which case use a double underline to distinguish.
 		mut underline := cell_style.flags.underline()
-		if u64(cell_set_key(u32(x), u32(y))) in links {
+		if has_links && u64(cell_set_key(u32(x), u32(y))) in links {
 			underline = if cell_style.flags.underline() == .single {
 				terminal.UnderlineStyle.double
 			} else {
@@ -2443,32 +2463,29 @@ fn (mut self Renderer) rebuild_row(y u16, row &terminal.RenderRow, preedit_range
 			}
 		}
 
-		if current_cells := shaper_cells {
-			if shaper_cells_i >= current_cells.len {
-				next := run_iter.next()!
-				shaper_run = next.get()
-				shaper_cells = none
-				shaper_cells_i = 0
-			}
+		if has_shaper_cells && shaper_cells_i >= shaper_cells.len {
+			next := run_iter.next()!
+			shaper_run = next.get()
+			has_shaper_cells = false
+			shaper_cells_i = 0
 		}
 		if run := shaper_run {
-			if shaper_cells == none {
+			if !has_shaper_cells {
 				shaper_cells = unsafe { self.shape_text_run(run)! }
+				has_shaper_cells = true
 			}
-			if shaped_cells := shaper_cells {
-				if shaped_cells.len > 0 {
-					// This source invariant excludes moving backwards or splitting a
-					// single cell across more than one shaping run.
-					assert int(run.offset) + int(shaped_cells[shaper_cells_i].x) >= x
-					for shaper_cells_i < shaped_cells.len && int(run.offset) + int(shaped_cells[shaper_cells_i].x) == x {
-						shape_cell := shaped_cells[shaper_cells_i]
-						self.add_glyph(u16(x), y, fg, alpha, shape_cell.glyph_index,
-							run.font_index, shape_cell.x_offset, shape_cell.y_offset,
-							row.cells, cells_len) or {
-							log.warn('error adding glyph to cell, will be invalid x=${x} y=${y}, err=${err}')
-						}
-						shaper_cells_i++
+			if shaper_cells.len > 0 {
+				// This source invariant excludes moving backwards or splitting a
+				// single cell across more than one shaping run.
+				assert int(run.offset) + int(shaper_cells[shaper_cells_i].x) >= x
+				for shaper_cells_i < shaper_cells.len && int(run.offset) + int(shaper_cells[shaper_cells_i].x) == x {
+					shape_cell := shaper_cells[shaper_cells_i]
+					self.add_glyph(u16(x), y, fg, alpha, shape_cell.glyph_index,
+						run.font_index, shape_cell.x_offset, shape_cell.y_offset,
+						row.cells, cells_len) or {
+						log.warn('error adding glyph to cell, will be invalid x=${x} y=${y}, err=${err}')
 					}
+					shaper_cells_i++
 				}
 			}
 		}

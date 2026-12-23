@@ -40,4 +40,6 @@ fn set_mouse_visible(_ bool) {}
 
 fn quit_window() { ui.quit() }
 
+fn default_arrow_cursor() PaneCursor { return PaneCursor{} }
+
 fn update_mouse_cursor(_ PaneCursor) {}
