@@ -88,7 +88,10 @@ fn new_input_latency_harness() !&InputLatencyHarness {
 	h.pane = &Pane{
 		id:      1
 		surface: &h.surf
-		host:    &apprt.RuntimeSurface{}
+		host:    &apprt.RuntimeSurface{
+			content_scale: apprt.ContentScale{ x: 1.0, y: 1.0 }
+		}
+		frame:   ui.rect(0, 0, 800, 480)
 	}
 	tree := datastruct.SplitTree.new[Pane](h.pane)
 	h.app = &App{
@@ -249,12 +252,11 @@ fn test_dispatch_window_event_pairs_printable_key_and_flushes_pending_key() ! {
 		}
 		assert dispatch_window_event(&down_c)
 		assert h.app.pending_key != none
-		move_ev := gg.Event{
-			typ:     .mouse_move
-			mouse_x: 25
-			mouse_y: 25
+		up_c := gg.Event{
+			typ:      .key_up
+			key_code: .c
 		}
-		assert dispatch_window_event(&move_ev)
+		assert dispatch_window_event(&up_c)
 		assert h.app.pending_key == none
 		assert (h.pop_written_bytes() or { '' }) == 'c'
 	}

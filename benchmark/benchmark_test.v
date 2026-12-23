@@ -311,9 +311,10 @@ fn test_terminal_stream_handler_processes_full_vt_workload() ! {
 	workload := concat_vt_workload()
 	ts.stream.next_slice(workload)!
 
-	assert ts.terminal.screens.active.cursor.x == 5
+	assert ts.terminal.screens.active.cursor.x == 10
 	assert ts.terminal.screens.active.cursor.y == 2
-	assert ts.terminal.plain_string()! == 'line2\n\nline4\n  OK!'
+	assert ts.terminal.plain_string()! == '\nline2\nline3line4\n  OK!'
+	assert ts.terminal.screens.active.dump_string_alloc(.screen)! == 'line0\n\nline2\nline3line4\n  OK!'
 	rgb := benchmark_cell_fg_rgb(&ts.terminal, 2, 3) or {
 		assert false, 'expected SGR RGB foreground color'
 		return

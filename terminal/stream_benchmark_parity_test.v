@@ -37,12 +37,21 @@ fn test_stream_csi_fast_path_matches_byte_by_byte_parser() ! {
 
 	slice_pin := slice_term.screens.active.pages.pin(Point.new(.active, Coordinate{
 		x: 0
-		y: 2
+		y: 1
 	})) or {
 		assert false, 'missing colon SGR cell'
 		return
 	}
+	byte_pin := byte_term.screens.active.pages.pin(Point.new(.active, Coordinate{
+		x: 0
+		y: 1
+	})) or {
+		assert false, 'missing byte colon SGR cell'
+		return
+	}
 	slice_style := slice_pin.style(slice_pin.row_and_cell().cell)
+	byte_style := byte_pin.style(byte_pin.row_and_cell().cell)
+	assert slice_style.fg_color == byte_style.fg_color
 	assert slice_style.fg_color is StyleColorRgb
 	if slice_style.fg_color is StyleColorRgb {
 		assert slice_style.fg_color.rgb == RGB{
