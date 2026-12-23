@@ -54,7 +54,8 @@ fn new_input_latency_harness() !&InputLatencyHarness {
 	})!
 	renderer_mailbox := renderer.Mailbox.create()!
 	renderer_wakeup := xev.Async.init()!
-	derived := core.DerivedConfig.from_config(&rt_app.config)!
+	mut derived := core.DerivedConfig.from_config(&rt_app.config)!
+	derived.macos_option_as_alt = .true_
 
 	mut h := &InputLatencyHarness{
 		core_app:         core_app
@@ -247,18 +248,21 @@ fn test_dispatch_window_event_pairs_printable_key_and_flushes_pending_key() ! {
 
 		// Any subsequent non-.char window event flushes an unpaired pending_key.
 		down_c := gg.Event{
-			typ:      .key_down
-			key_code: .c
+			typ:       .key_down
+			key_code:  .c
+			modifiers: u32(gg.Modifier.alt)
 		}
 		assert dispatch_window_event(&down_c)
 		assert h.app.pending_key != none
+		assert h.pop_written_bytes() == none
 		up_c := gg.Event{
-			typ:      .key_up
-			key_code: .c
+			typ:       .key_up
+			key_code:  .c
+			modifiers: u32(gg.Modifier.alt)
 		}
 		assert dispatch_window_event(&up_c)
 		assert h.app.pending_key == none
-		assert (h.pop_written_bytes() or { '' }) == 'c'
+		assert (h.pop_written_bytes() or { '' }) == '\x1bc'
 	}
 }
 

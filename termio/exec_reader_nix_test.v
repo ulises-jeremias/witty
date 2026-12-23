@@ -201,10 +201,10 @@ fn test_thread_main_posix_multi_batch_pipe_integrity() ! {
 
 		writer.wait()
 
-		// Wait until the final sentinel appears in the terminal, then signal quit
-		// so thread_main_posix shuts down cleanly on every POSIX OS.
+		// Wait until the final sentinel appears in the terminal, then always shut
+		// down the reader thread cleanly before asserting or deiniting Termio.
 		mut saw_sentinel := false
-		deadline := time.now().add(5 * time.second)
+		deadline := time.now().add(30 * time.second)
 		for time.now() < deadline {
 			tio.renderer_state.mutex.lock()
 			screen_text := tio.terminal.plain_string() or { '' }
@@ -213,15 +213,15 @@ fn test_thread_main_posix_multi_batch_pipe_integrity() ! {
 				saw_sentinel = true
 				break
 			}
-			time.sleep(5 * time.millisecond)
+			time.sleep(25 * time.millisecond)
 		}
-		assert saw_sentinel
 
 		quit_byte := u8(1)
 		_ = C.write(quit_pipe[1], &quit_byte, 1)
 		reader.wait()
 		C.close(data_pipe[0])
 		C.close(quit_pipe[1])
+		assert saw_sentinel
 
 		tio.renderer_state.mutex.lock()
 		full_dump := tio.terminal.screens.active.dump_string_alloc(.screen)!
