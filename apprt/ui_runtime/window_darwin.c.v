@@ -20,10 +20,12 @@ fn identify_window(_ string) {}
 fn quit_window() { C.witty_ui_macos_quit() }
 
 fn configure_window_colorspace() {
+	if !sapp.isvalid() { return }
 	C.witty_ui_macos_set_display_p3(sapp.macos_get_window())
 }
 
 fn configure_window_background(config &configpkg.Config) {
+	if !sapp.isvalid() { return }
 	window := sapp.macos_get_window()
 	color := config.background
 	rgb := u32(color.r) << 16 | u32(color.g) << 8 | u32(color.b)
@@ -36,20 +38,24 @@ fn configure_window_background(config &configpkg.Config) {
 }
 
 fn configure_window_render_targets() {
+	if !sapp.isvalid() { return }
 	C.witty_ui_macos_configure_render_targets(sapp.macos_get_window())
 }
 
 fn initial_window_scale() f64 {
+	if !sapp.isvalid() { return 1.0 }
 	// Sokol can publish the first DPI change after the ready callback.
 	return C.witty_ui_macos_scale(sapp.macos_get_window())
 }
 
 fn set_initial_window_size(width u32, height u32) bool {
+	if !sapp.isvalid() { return false }
 	scale := initial_window_scale()
 	return C.witty_ui_macos_resize(sapp.macos_get_window(), f64(width) / scale, f64(height) / scale)
 }
 
 fn start_window_presentation(compute bool) {
+	if !sapp.isvalid() { return }
 	if compute { renderer.configure_ui_window_compute(sapp.macos_get_window()) }
 	renderer.start_ui_metal_frame_tracking()
 }

@@ -287,11 +287,13 @@ pub mut:
 	stop   xev.Async
 	stop_c xev.Completion
 
-	// The timer used for rebuilding a frame when a Kitty animation advances.
+	// The timer used for rebuilding a frame when a Kitty animation advances or
+	// coalescing rapid wakeup bursts to draw_interval (120 Hz).
 	render_h        xev.Timer
 	render_c        xev.Completion
 	render_c_cancel xev.Completion
 	render_deadline u64
+	last_render_ns  i64
 
 	// The timer used for draw calls. Draw calls don't update from the
 	// terminal state so they're much cheaper. They're used for animation
@@ -747,9 +749,43 @@ fn renderer_thread_wakeup_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion
 	// wake up our thread after publishing.
 	t.drain_mailbox() or { log.error('error draining mailbox err=${err}') }
 
-	// Render immediately
+	now_ns := i64(time.sys_mono_now())
+	interval_ns := i64(draw_interval) * i64(time.millisecond)
+	if t.last_render_ns != 0 && (now_ns - t.last_render_ns) < interval_ns {
+		remaining_ns := interval_ns - (now_ns - t.last_render_ns)
+		remaining_ms := u64((remaining_ns + i64(time.millisecond) - 1) / i64(time.millisecond))
+		delay := if remaining_ms > 0 { remaining_ms } else { u64(1) }
+		if t.render_c.state() != .active {
+			t.render_deadline = 0
+			t.render_h.run(mut t.loop, &t.render_c, delay, t, renderer_thread_coalesced_render_callback)
+		} else if t.render_deadline != 0 && t.render_c_cancel.state() == .dead {
+			// A future Kitty animation timer is armed; reset it to fire at the
+			// coalesced frame deadline so terminal updates are not delayed.
+			t.render_deadline = 0
+			t.render_h.reset(mut t.loop, &t.render_c, &t.render_c_cancel, delay, t,
+				renderer_thread_coalesced_render_callback)
+		}
+		return .rearm
+	}
+
+	// Render immediately when idle so interactive typing has zero added latency.
 	_ = renderer_thread_render_callback(t, unsafe { nil }, unsafe { nil }, none)
 	return .rearm
+}
+
+fn renderer_thread_coalesced_render_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion, r ?xev.ErrorKind) xev.CallbackAction {
+	if err := r {
+		if err == .canceled {
+			return .disarm
+		}
+		log.warn('error in coalesced render timer err=${err}')
+		return .disarm
+	}
+	if self_ == unsafe { nil } {
+		log.warn('coalesced render callback fired without data set')
+		return .disarm
+	}
+	return renderer_thread_render_callback(self_, unsafe { nil }, unsafe { nil }, none)
 }
 
 fn renderer_thread_draw_now_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion, r ?xev.ErrorKind) xev.CallbackAction {
@@ -797,6 +833,7 @@ fn renderer_thread_render_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion
 		return .disarm
 	}
 	mut t := unsafe { &RendererThread(self_) }
+	t.last_render_ns = i64(time.sys_mono_now())
 
 	// Update our frame data
 	t.renderer.update_frame(t.state, t.flags.cursor_blink_visible()) or {

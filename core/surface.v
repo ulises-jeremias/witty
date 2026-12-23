@@ -2667,6 +2667,12 @@ pub fn (mut self Surface) draw() ! {
 	self.renderer.draw_frame(true)!
 }
 
+// draw_coalesced presents the latest target without forcing a full redraw
+// when no terminal cells, viewport dimensions, shaders, or animations changed.
+pub fn (mut self Surface) draw_coalesced() ! {
+	self.renderer.draw_frame(false)!
+}
+
 // activate_inspector begins collecting inspection data.
 pub fn (mut self Surface) activate_inspector() ! {
 	if self.inspector != none {

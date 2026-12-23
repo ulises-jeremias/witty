@@ -103,7 +103,11 @@ fn (mut app App) draw(mut pane Pane, scale f64) ! {
 	}
 	prepare_pane_size(mut pane, size, scale)!
 	prepare_draw(size)!
-	pane.surface.draw()!
+	if app.screenshot != '' {
+		pane.surface.draw()!
+	} else {
+		pane.surface.draw_coalesced()!
+	}
 	if pane.present()! {
 		if app.screenshot != '' && !app.capture_started {
 			app.capture_started = true

@@ -583,6 +583,8 @@ pub:
 //
 // The source dispatches on a comptime key; V has no dependent comptime
 // parameters, so the key is a runtime enum and the value a sum type.
+const stream_cp_scratch_len = 65536
+
 pub struct Stream[H] {
 pub mut:
 	handler     H
@@ -606,7 +608,7 @@ pub fn Stream.init[H](h H) Stream[H] {
 	return Stream[H]{
 		handler:    h
 		parser:     Parser.init()
-		cp_scratch: []u32{len: 4096}
+		cp_scratch: []u32{len: stream_cp_scratch_len}
 	}
 }
 
@@ -622,7 +624,7 @@ pub fn Stream.init_alloc[H](allocator voidptr, h H) Stream[H] {
 	return Stream[H]{
 		handler:    h
 		parser:     parser
-		cp_scratch: []u32{len: 4096}
+		cp_scratch: []u32{len: stream_cp_scratch_len}
 	}
 }
 
@@ -637,10 +639,10 @@ pub fn (mut self Stream[H]) next_slice(input []u8) ! {
 	if input.len == 0 {
 		return
 	}
-	// Reuse a per-stream 4096-codepoint scratch buffer instead of zero-filling
-	// 16 KiB on the stack for every slice.
-	if self.cp_scratch.len < 4096 {
-		self.cp_scratch = []u32{len: 4096}
+	// Reuse a per-stream 64 KiB codepoint scratch buffer so a 64 KiB PTY read
+	// executes in a single pass without stack zero-fill.
+	if self.cp_scratch.len < stream_cp_scratch_len {
+		self.cp_scratch = []u32{len: stream_cp_scratch_len}
 	}
 
 	// Split the input into chunks that fit into cp_scratch.

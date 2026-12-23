@@ -68,6 +68,7 @@ pub fn thread_main_posix(fd int, quit int, io &Termio) {
 
 	mut buf := [pty_read_buf_size]u8{}
 	mut batch := []u8{cap: pty_batch_max_bytes}
+	mut saw_eof := false
 	for {
 		// Inner loop: drain all non-blocking bytes up to pty_batch_max_bytes
 		// before acquiring renderer_state.mutex and waking the renderer once.
@@ -107,8 +108,10 @@ pub fn thread_main_posix(fd int, quit int, io &Termio) {
 				if n == 0 {
 					// EOF - this happens on macOS when the child process dies.
 					eof = true
+					saw_eof = true
 					break
 				}
+				saw_eof = false
 				if tio != unsafe { nil } {
 					unsafe {
 						batch.push_many(&buf[0], int(n))
@@ -156,10 +159,45 @@ pub fn thread_main_posix(fd int, quit int, io &Termio) {
 			return
 		}
 
-		// If the pty fd has HUP, the child process has closed the pty.
+		// If the pty fd has HUP, exit only after confirming no readable/unread
+		// bytes remain in the kernel buffer (macOS sets POLLHUP alongside unread data).
 		if pollfds[0].revents & pollhup != 0 {
-			log.info('pty fd closed, read thread exiting')
-			return
+			if saw_eof {
+				log.info('pty fd closed, read thread exiting')
+				return
+			}
+			if (pollfds[0].revents & pollin) == 0 {
+				for {
+					batch.clear()
+					mut drained := false
+					for batch.len < pty_batch_max_bytes {
+						remaining := pty_batch_max_bytes - batch.len
+						chunk_limit := if remaining < pty_read_buf_size {
+							remaining
+						} else {
+							pty_read_buf_size
+						}
+						n := C.witty_read_retry(fd, &buf[0], uint(chunk_limit))
+						if n <= 0 {
+							drained = true
+							break
+						}
+						if tio != unsafe { nil } {
+							unsafe {
+								batch.push_many(&buf[0], int(n))
+							}
+						}
+					}
+					if tio != unsafe { nil } && batch.len > 0 {
+						tio.process_output_batch(batch)
+					}
+					if drained {
+						break
+					}
+				}
+				log.info('pty fd closed, read thread exiting')
+				return
+			}
 		}
 	}
 }
