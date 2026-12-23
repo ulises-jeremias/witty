@@ -3088,6 +3088,36 @@ pub fn (mut self Terminal) index() ! {
 	if screen.cursor.y == self.scrolling_region.bottom
 		&& screen.cursor.x >= self.scrolling_region.left
 		&& screen.cursor.x <= self.scrolling_region.right {
+		if screen.kitty_images.placements.len == 0 {
+			// If our scrolling region is at the top, we create scrollback.
+			if self.scrolling_region.top == 0 && self.scrolling_region.left == 0
+				&& self.scrolling_region.right == self.cols - 1 {
+				screen.cursor_scroll_above()!
+				return
+			}
+
+			// Slow path for left and right scrolling region margins or styled blank cells.
+			if self.scrolling_region.left != 0 || self.scrolling_region.right != self.cols - 1
+				|| !screen.blank_cell().is_zero() {
+				self.scroll_up(1)!
+				return
+			}
+
+			old_cursor := screen.cursor
+			screen.pages.erase_row_bounded(Point.new(.active, Coordinate{
+				y: self.scrolling_region.top
+			}), uint(self.scrolling_region.bottom - self.scrolling_region.top))!
+			assert screen.cursor.x == old_cursor.x
+			assert screen.cursor.y == old_cursor.y
+			screen.cursor.y -= 1
+			screen.cursor_down(1)
+			screen.manual_style_update() or {
+				screen.cursor.style = CellStyle{}
+				screen.manual_style_update() or { panic('the default style cannot fail') }
+			}
+			return
+		}
+
 		// Scrolling dirties the images because it updates their placements pins.
 		screen.kitty_images.dirty = true
 

@@ -67,6 +67,39 @@ pub fn (mut self LinkSet) render_cell_map(mut result terminal.CellSet, render_st
 		return
 	}
 
+	// Skip screen stringification and regex scanning when no configured link
+	// rule matches the current hover/modifier state.
+	mut any_active := false
+	for link in self.links {
+		match link.highlight {
+			input.LinkHighlightAlways {
+				any_active = true
+				break
+			}
+			input.LinkHighlightAlwaysMods {
+				if mouse_mods.equal(link.highlight.mods) {
+					any_active = true
+					break
+				}
+			}
+			input.LinkHighlightHover {
+				if mouse_viewport != none {
+					any_active = true
+					break
+				}
+			}
+			input.LinkHighlightHoverMods {
+				if mouse_viewport != none && mouse_mods.equal(link.highlight.mods) {
+					any_active = true
+					break
+				}
+			}
+		}
+	}
+	if !any_active {
+		return
+	}
+
 	mut builder := strings.new_builder(int(render_state.rows) * int(render_state.cols))
 	mut string_map := terminal.RenderStringMap{}
 	render_state.string(mut builder, terminal.RenderStringOptions{

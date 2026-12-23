@@ -191,6 +191,7 @@ $if macos || ios {
 }
 
 const draw_interval = 8 // 120 FPS
+const burst_coalesce_interval = 16 // 60 Hz burst coalescing window
 const cursor_blink_interval_ms = 600
 const renderer_mailbox_capacity = 64
 
@@ -288,7 +289,7 @@ pub mut:
 	stop_c xev.Completion
 
 	// The timer used for rebuilding a frame when a Kitty animation advances or
-	// coalescing rapid wakeup bursts to draw_interval (120 Hz).
+	// coalescing rapid wakeup bursts to burst_coalesce_interval (60 Hz).
 	render_h        xev.Timer
 	render_c        xev.Completion
 	render_c_cancel xev.Completion
@@ -745,12 +746,18 @@ fn renderer_thread_wakeup_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion
 
 	mut t := unsafe { &RendererThread(self_) }
 
+	// If a coalesced frame timer is already armed and no mailbox control
+	// messages are waiting, avoid redundant wakeup work during a burst.
+	if t.render_c.state() == .active && t.render_deadline == 0 && t.mailbox.len() == 0 {
+		return .rearm
+	}
+
 	// When we wake up, we check the mailbox. Mailbox producers should
 	// wake up our thread after publishing.
 	t.drain_mailbox() or { log.error('error draining mailbox err=${err}') }
 
 	now_ns := i64(time.sys_mono_now())
-	interval_ns := i64(draw_interval) * i64(time.millisecond)
+	interval_ns := i64(burst_coalesce_interval) * i64(time.millisecond)
 	if t.last_render_ns != 0 && (now_ns - t.last_render_ns) < interval_ns {
 		remaining_ns := interval_ns - (now_ns - t.last_render_ns)
 		remaining_ms := u64((remaining_ns + i64(time.millisecond) - 1) / i64(time.millisecond))
@@ -833,7 +840,6 @@ fn renderer_thread_render_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion
 		return .disarm
 	}
 	mut t := unsafe { &RendererThread(self_) }
-	t.last_render_ns = i64(time.sys_mono_now())
 
 	// Update our frame data
 	t.renderer.update_frame(t.state, t.flags.cursor_blink_visible()) or {
@@ -843,6 +849,10 @@ fn renderer_thread_render_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion
 
 	// Draw
 	t.draw_frame(false)
+
+	// Record completion timestamp after update_frame and draw_frame so expensive
+	// software/shaped frames still enter the coalescing window afterward.
+	t.last_render_ns = i64(time.sys_mono_now())
 
 	return .disarm
 }

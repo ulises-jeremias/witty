@@ -1221,9 +1221,11 @@ pub fn (mut self Renderer) update_frame(state &RenderState, cursor_blink_visible
 
 	// Outside the critical area we can update our links to contain
 	// our regex results.
-	self.config.links.render_cell_map(mut self.links_scratch, &self.terminal_state,
-		state.mouse.point, state.mouse.mods) or {
-		log.warn('error searching for regex links err=${err}')
+	if self.config.links.links.len > 0 {
+		self.config.links.render_cell_map(mut self.links_scratch, &self.terminal_state,
+			state.mouse.point, state.mouse.mods) or {
+			log.warn('error searching for regex links err=${err}')
+		}
 	}
 
 	// Clear our highlight state and update. The order matters: selected

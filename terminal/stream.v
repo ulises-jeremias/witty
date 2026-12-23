@@ -691,12 +691,7 @@ fn (mut self Stream[H]) next_slice_capped(input []u8, mut cp_buf []u32) ! {
 	// If we're in the ground state then we can use SIMD to process
 	// input until we see an ESC (0x1B), since all other characters
 	// up to that point are just UTF-8.
-	mut has_print_run := false
-	$for method in H.methods {
-		$if method.name == 'vt_print_run' {
-			has_print_run = true
-		}
-	}
+	has_print_run := stream_has_print_run[H]()
 	for self.parser.state == .ground && offset < uint(input.len) {
 		res := simd.utf8_decode_until_control_seq(input[offset..], mut cp_buf)
 		decoded := cp_buf[..res.decoded]
@@ -710,11 +705,7 @@ fn (mut self Stream[H]) next_slice_capped(input []u8, mut cp_buf []u32) ! {
 						run_end++
 					}
 					if run_end - idx >= 4 {
-						$for method in H.methods {
-							$if method.name == 'vt_print_run' {
-								self.handler.vt_print_run(decoded[idx..run_end])!
-							}
-						}
+						self.dispatch_print_run(decoded[idx..run_end])!
 						idx = run_end
 						continue
 					}
@@ -763,6 +754,36 @@ fn (mut self Stream[H]) next_slice_capped(input []u8, mut cp_buf []u32) ! {
 	}
 }
 
+@[inline]
+fn stream_has_print_run[H]() bool {
+	$for method in H.methods {
+		$if method.name == 'vt_print_run' {
+			return true
+		}
+	}
+	return false
+}
+
+@[inline]
+fn stream_has_vt_raw[H]() bool {
+	$for method in H.methods {
+		$if method.name == 'vt_raw' {
+			return true
+		}
+	}
+	return false
+}
+
+@[inline]
+fn (mut self Stream[H]) dispatch_print_run(run []u32) ! {
+	$for method in H.methods {
+		$if method.name == 'vt_print_run' {
+			self.handler.vt_print_run(run)!
+			return
+		}
+	}
+}
+
 // Parses back-to-back escape sequences until none are left.
 // Returns the number of bytes consumed from the provided input.
 //
@@ -770,7 +791,69 @@ fn (mut self Stream[H]) next_slice_capped(input []u8, mut cp_buf []u32) ! {
 // if the stream may be in the middle of an escape sequence.
 fn (mut self Stream[H]) consume_all_escapes(input []u8) !uint {
 	mut offset := uint(0)
+	has_vt_raw := stream_has_vt_raw[H]()
 	for offset < uint(input.len) && input[offset] == 0x1B {
+		if !has_vt_raw && offset + 2 < uint(input.len) && input[offset + 1] == u8(`[`) {
+			mut p := offset + 2
+			mut acc := u16(0)
+			mut acc_idx := u8(0)
+			mut p_idx := 0
+			mut fast_done := false
+			for p < uint(input.len) {
+				b := input[p]
+				if b >= `0` && b <= `9` {
+					v := u32(acc) * 10 + u32(b - u8(`0`))
+					acc = if v > 0xFFFF { u16(0xFFFF) } else { u16(v) }
+					acc_idx |= 1
+					p += 1
+					continue
+				}
+				if b == `;` {
+					if p_idx >= max_params - 1 {
+						break
+					}
+					self.parser.params[p_idx] = acc
+					p_idx += 1
+					acc = 0
+					acc_idx = 0
+					p += 1
+					continue
+				}
+				if b >= 0x40 && b <= 0x7E {
+					if acc_idx > 0 {
+						if p_idx >= max_params {
+							break
+						}
+						self.parser.params[p_idx] = acc
+						p_idx += 1
+					}
+					self.parser.state = .ground
+					self.parser.intermediates_idx = 0
+					self.parser.params_sep = SepList.init_empty()
+					self.parser.params_idx = u8(p_idx)
+					self.parser.param_acc = 0
+					self.parser.param_acc_idx = 0
+					intermediates := lib_allocator.borrowed_array[u8](self.parser.intermediates.data,
+						0, max_intermediate)
+					params := lib_allocator.borrowed_array[u16](self.parser.params.data,
+						p_idx, max_params)
+					self.csi_dispatch(CSIAction{
+						intermediates: intermediates
+						params:        params
+						params_sep:    SepList.init_empty()
+						final_byte:    b
+					})!
+					offset = p + 1
+					fast_done = true
+					break
+				}
+				break
+			}
+			if fast_done {
+				continue
+			}
+		}
+
 		self.parser.state = .escape
 		self.parser.clear()
 		offset += 1
@@ -863,12 +946,7 @@ fn (mut self Stream[H]) next_non_utf8(c u8) ! {
 	at_ground := self.parser.state == .ground
 	assert !at_ground
 
-	mut has_vt_raw := false
-	$for method in H.methods {
-		$if method.name == 'vt_raw' {
-			has_vt_raw = true
-		}
-	}
+	has_vt_raw := stream_has_vt_raw[H]()
 
 	// Fast path for CSI entry.
 	if self.parser.state == .escape && c == u8(`[`) {
