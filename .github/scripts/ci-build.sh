@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [[ -n "${RELEASE_TAG:-}" ]]; then
   # Optimized FastC panics on terminal input on both Linux architectures.
-  if [[ "${RUNNER_OS:-}" == Linux ]]; then
+  if [[ "${RUNNER_OS:-$(uname -s)}" == Linux ]]; then
     export WITTY_BACKEND=c
   fi
   set -- "$@" "-Dversion-string=${RELEASE_TAG#v}" -Doptimize=ReleaseFast -Dstrip=true

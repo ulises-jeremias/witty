@@ -16,9 +16,12 @@ on:
         type: string
         default: ''
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ inputs.release_tag && format('release-{0}-{1}', inputs.release_tag, github.ref) || github.ref }}
+  cancel-in-progress: ${{ !inputs.release_tag }}
 
 env:
   RELEASE_TAG: ${{ inputs.release_tag }}
@@ -35,7 +38,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install dependencies
         # Keep the image's preinstalled formulae instead of upgrading them and
         # their dependency trees on every run.
@@ -76,9 +79,35 @@ jobs:
             printf '%s\n' "$libraries"
             exit 1
           fi
+          metallib_src=".witty-build/native/witty.metallib"
+          metallib_res="$app/Contents/Resources/witty.metallib"
+          test -s "$metallib_src"
+          python3 - "$metallib_src" "$metallib_res" "$exe" <<'PY'
+          import pathlib
+          import sys
+
+          src = pathlib.Path(sys.argv[1]).read_bytes()
+          res = pathlib.Path(sys.argv[2])
+          exe = pathlib.Path(sys.argv[3]).read_bytes()
+          if not src.startswith(b"MTLB"):
+              raise SystemExit(f"Invalid metallib magic header in {sys.argv[1]}")
+          if res.is_file():
+              if res.read_bytes() != src:
+                  raise SystemExit("Contents/Resources/witty.metallib does not match compiled metallib")
+              print("Verified Witty.app/Contents/Resources/witty.metallib")
+          elif src in exe:
+              print(f"Verified precompiled witty.metallib ({len(src)} bytes) embedded in Witty.app/Contents/MacOS/witty")
+          else:
+              raise SystemExit("Precompiled witty.metallib not found in Witty.app bundle")
+          PY
           if [[ -n "$RELEASE_TAG" ]]; then
+            expected_version="${RELEASE_TAG#v}"
+            version_text=$(tr -d '\r' < "$RUNNER_TEMP/witty-version")
+            grep -Fxq "Witty ${expected_version}" <<< "$version_text"
+            grep -Fxq "  - version: ${expected_version}" <<< "$version_text"
+            grep -Eq "^[[:space:]]*version:[[:space:]]*'0\.0\.1'" v.mod
             # Released binaries are built with -prod (ReleaseFast) and stripped.
-            grep -E 'build mode +: ReleaseFast$' "$RUNNER_TEMP/witty-version"
+            grep -E 'build mode +: ReleaseFast$' <<< "$version_text"
             while IFS= read -r binary; do
               if nm -arch all "$binary" | awk 'NF >= 2 && $(NF - 1) ~ /^[a-z]$/ { found = 1 } END { exit !found }'; then
                 printf 'Release binary has local symbols (not stripped): %s\n' "$binary"
@@ -102,7 +131,7 @@ jobs:
       - name: Package release
         if: inputs.release_tag != ''
         run: tar -czf "$RUNNER_TEMP/witty-macos-arm64.tar.gz" -C "$RUNNER_TEMP" witty
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: witty-macos-arm64
           path: ${{ inputs.release_tag != '' && format('{0}/witty-macos-arm64.tar.gz', runner.temp) || format('{0}/witty', runner.temp) }}
@@ -123,7 +152,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             arch: aarch64
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -155,8 +184,13 @@ jobs:
           "$exe" --version | tee "$RUNNER_TEMP/witty-version"
           grep -E 'app runtime +: ui$' "$RUNNER_TEMP/witty-version"
           if [[ -n "$RELEASE_TAG" ]]; then
+            expected_version="${RELEASE_TAG#v}"
+            version_text=$(tr -d '\r' < "$RUNNER_TEMP/witty-version")
+            grep -Fxq "Witty ${expected_version}" <<< "$version_text"
+            grep -Fxq "  - version: ${expected_version}" <<< "$version_text"
+            grep -Eq "^[[:space:]]*version:[[:space:]]*'0\.0\.1'" v.mod
             # Released binaries are built with -prod (ReleaseFast) and stripped.
-            grep -E 'build mode +: ReleaseFast$' "$RUNNER_TEMP/witty-version"
+            grep -E 'build mode +: ReleaseFast$' <<< "$version_text"
             while IFS= read -r binary; do
               if readelf -S "$binary" | grep -qw '\.symtab'; then
                 printf 'Release binary has a symbol table (not stripped): %s\n' "$binary"
@@ -171,7 +205,7 @@ jobs:
             "$RUNNER_TEMP/witty/bin/witty" --output "$RUNNER_TEMP/linux-screenshot-smoke"
       - name: Upload screenshot diagnostics on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-${{ matrix.arch }}-screenshot-diagnostics
           path: ${{ runner.temp }}/linux-screenshot-smoke
@@ -179,7 +213,7 @@ jobs:
       - name: Package release
         if: inputs.release_tag != ''
         run: tar -czf "$RUNNER_TEMP/witty-linux-${{ matrix.arch }}.tar.gz" -C "$RUNNER_TEMP" witty
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: witty-linux-${{ matrix.arch }}
           path: ${{ inputs.release_tag != '' && format('{0}/witty-linux-{1}.tar.gz', runner.temp, matrix.arch) || format('{0}/witty', runner.temp) }}
@@ -216,7 +250,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install LLVM MinGW
         if: matrix.arch == 'aarch64'
         run: |
@@ -268,9 +302,14 @@ jobs:
           grep -E 'app runtime +: ui$' "$RUNNER_TEMP/witty-version"
           test -f "$RUNNER_TEMP/witty/lib/libwitty-vt.dll"
           if [[ -n "$RELEASE_TAG" ]]; then
+            expected_version="${RELEASE_TAG#v}"
+            version_text=$(tr -d '\r' < "$RUNNER_TEMP/witty-version")
+            grep -Fxq "Witty ${expected_version}" <<< "$version_text"
+            grep -Fxq "  - version: ${expected_version}" <<< "$version_text"
+            grep -Eq "^[[:space:]]*version:[[:space:]]*'0\.0\.1'" v.mod
             # Released binaries are built with -prod (ReleaseFast) and stripped:
             # the PE COFF header's NumberOfSymbols is zero.
-            grep -E 'build mode +: ReleaseFast$' "$RUNNER_TEMP/witty-version"
+            grep -E 'build mode +: ReleaseFast$' <<< "$version_text"
             for binary in "$exe" "$RUNNER_TEMP/witty/lib/libwitty-vt.dll"; do
               pe=$(od -An -t u4 -j 60 -N 4 "$binary" | tr -d ' ')
               symbols=$(od -An -t u4 -j $((pe + 16)) -N 4 "$binary" | tr -d ' ')
@@ -300,7 +339,7 @@ jobs:
           echo "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08  $mesa" | sha256sum -c -
           7z x "$mesa" "-o$RUNNER_TEMP/witty-mesa" x64/opengl32.dll x64/libgallium_wgl.dll
           python .github/scripts/windows-smoke.py
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: witty-windows-${{ matrix.arch }}
           path: ${{ inputs.release_tag != '' && format('{0}/witty*-windows-{1}.zip', runner.temp, matrix.arch) || format('{0}/witty', runner.temp) }}
