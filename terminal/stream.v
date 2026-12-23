@@ -691,13 +691,53 @@ fn (mut self Stream[H]) next_slice_capped(input []u8, mut cp_buf []u32) ! {
 	// If we're in the ground state then we can use SIMD to process
 	// input until we see an ESC (0x1B), since all other characters
 	// up to that point are just UTF-8.
+	mut has_print_run := false
+	$for method in H.methods {
+		$if method.name == 'vt_print_run' {
+			has_print_run = true
+		}
+	}
 	for self.parser.state == .ground && offset < uint(input.len) {
 		res := simd.utf8_decode_until_control_seq(input[offset..], mut cp_buf)
-		for cp in cp_buf[..res.decoded] {
-			if cp <= 0xF {
-				self.execute(u8(cp))!
-			} else {
-				self.print(cp)!
+		decoded := cp_buf[..res.decoded]
+		if has_print_run && decoded.len >= 4 {
+			mut idx := 0
+			for idx < decoded.len {
+				cp := decoded[idx]
+				if cp >= 0x20 && cp <= 0x7e {
+					mut run_end := idx + 1
+					for run_end < decoded.len && decoded[run_end] >= 0x20 && decoded[run_end] <= 0x7e {
+						run_end++
+					}
+					if run_end - idx >= 4 {
+						$for method in H.methods {
+							$if method.name == 'vt_print_run' {
+								self.handler.vt_print_run(decoded[idx..run_end])!
+							}
+						}
+						idx = run_end
+						continue
+					}
+					for idx < run_end {
+						self.print(decoded[idx])!
+						idx++
+					}
+					continue
+				}
+				if cp <= 0xF {
+					self.execute(u8(cp))!
+				} else {
+					self.print(cp)!
+				}
+				idx++
+			}
+		} else {
+			for cp in decoded {
+				if cp <= 0xF {
+					self.execute(u8(cp))!
+				} else {
+					self.print(cp)!
+				}
 			}
 		}
 		// Consume the bytes we just processed.

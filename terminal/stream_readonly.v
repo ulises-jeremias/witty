@@ -144,6 +144,11 @@ pub fn (mut self ReadonlyHandler) vt_print(value ActionPrint) ! {
 	self.terminal.print(value.cp)!
 }
 
+@[inline]
+pub fn (mut self ReadonlyHandler) vt_print_run(run []u32) ! {
+	self.terminal.print_ascii_run(run)!
+}
+
 pub fn (mut self ReadonlyHandler) vt(action ActionKey, value ActionValue) ! {
 	match action {
 		.print {

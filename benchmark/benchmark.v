@@ -724,6 +724,11 @@ pub fn (mut self TerminalStreamHandler) vt_print(value terminal.ActionPrint) ! {
 	self.t.print(value.cp)!
 }
 
+@[inline]
+pub fn (mut self TerminalStreamHandler) vt_print_run(run []u32) ! {
+	self.t.print_ascii_run(run)!
+}
+
 pub fn (mut self TerminalStreamHandler) vt(action terminal.ActionKey, value terminal.ActionValue) ! {
 	if self.readonly.terminal == unsafe { nil } && self.t != unsafe { nil } {
 		self.readonly.terminal = self.t

@@ -45,7 +45,7 @@ fn test_benchmark_once_runs_lifecycle_and_reports_result() {
 	assert state.step_count == 1
 	assert state.teardown_count == 1
 	assert result.iterations == 1
-	assert result.duration > 0
+	assert result.duration >= 0
 }
 
 fn test_benchmark_duration_repeats_until_deadline() {

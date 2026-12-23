@@ -165,6 +165,11 @@ pub fn (mut self StreamHandler) vt_print(value terminal.ActionPrint) ! {
 	self.terminal.print(value.cp)!
 }
 
+@[inline]
+pub fn (mut self StreamHandler) vt_print_run(run []u32) ! {
+	self.terminal.print_ascii_run(run)!
+}
+
 pub fn (mut self StreamHandler) vt(action terminal.ActionKey, value terminal.ActionValue) ! {
 	// The branch hints here are based on real world data
 	// which indicates that the most common actions are:

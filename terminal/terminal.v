@@ -2142,6 +2142,131 @@ pub fn (mut self Terminal) print(c u32) ! {
 	self.screens.active.cursor_right(1)
 }
 
+// Print a contiguous run of printable ASCII codepoints (0x20..0x7E) in bulk,
+// falling back to print() for margins, wrap boundaries, non-narrow cells,
+// active hyperlinks, insert mode, or non-ASCII/non-UTF-8 charsets.
+pub fn (mut self Terminal) print_ascii_run(run []u32) ! {
+	if run.len == 0 || self.status_display != .main {
+		return
+	}
+
+	gl_set := self.screens.active.charset.charsets.get(self.screens.active.charset.gl)
+	if self.modes.get(.insert) || self.screens.active.cursor.hyperlink_id > 0
+		|| self.screens.active.charset.single_shift != none
+		|| (gl_set != .utf8 && gl_set != .ascii) {
+		for cp in run {
+			self.print(cp)!
+		}
+		return
+	}
+
+	defer { self.screens.active.assert_integrity() }
+
+	mut pos := 0
+	for pos < run.len {
+		right_limit := if self.screens.active.cursor.x > self.scrolling_region.right {
+			self.cols
+		} else {
+			self.scrolling_region.right + 1
+		}
+
+		// Delegate pending wrap and the rightmost margin column to print() so
+		// wraparound and soft-wrap state match single-cell printing exactly.
+		if self.screens.active.cursor.pending_wrap || self.screens.active.cursor.x + 1 >= right_limit {
+			self.print(run[pos])!
+			pos++
+			continue
+		}
+
+		mut row := self.screens.active.cursor.page_row
+		if row.header.grapheme || row.header.hyperlink {
+			self.print(run[pos])!
+			pos++
+			continue
+		}
+
+		avail := int(right_limit - 1 - self.screens.active.cursor.x)
+		chunk := if run.len - pos < avail { run.len - pos } else { avail }
+
+		cur_style_id := self.screens.active.cursor.style_id
+		is_prot := self.screens.active.cursor.is_protected
+		sem := self.screens.active.cursor.semantic_content
+		mut cptr := self.screens.active.cursor.page_cell
+		mut written := 0
+
+		if cur_style_id == default_style_id && !row.header.styled {
+			for written < chunk {
+				if cptr.wide != .narrow {
+					break
+				}
+				unsafe {
+					*cptr = CellData{
+						content_tag:      .codepoint
+						codepoint:        run[pos + written]
+						style_id:         default_style_id
+						wide:             .narrow
+						is_protected:     is_prot
+						semantic_content: sem
+						has_hyperlink:    false
+					}
+					cptr = &CellData(&u8(cptr) + sizeof(CellData))
+				}
+				written++
+			}
+		} else {
+			mut page := &self.screens.active.cursor.page_pin.node.data
+			mut style_uses := u16(0)
+			for written < chunk {
+				if cptr.wide != .narrow {
+					break
+				}
+				if cptr.style_id != cur_style_id {
+					if cptr.style_id != default_style_id {
+						assert row.header.styled
+						page.styles.release(cptr.style_id)
+					}
+					if cur_style_id != default_style_id {
+						style_uses++
+					}
+				}
+				unsafe {
+					*cptr = CellData{
+						content_tag:      .codepoint
+						codepoint:        run[pos + written]
+						style_id:         cur_style_id
+						wide:             .narrow
+						is_protected:     is_prot
+						semantic_content: sem
+						has_hyperlink:    false
+					}
+					cptr = &CellData(&u8(cptr) + sizeof(CellData))
+				}
+				written++
+			}
+			if style_uses > 0 {
+				page.styles.use_multiple(cur_style_id, style_uses)
+				row.header.styled = true
+			}
+		}
+
+		if written == 0 {
+			self.print(run[pos])!
+			pos++
+			continue
+		}
+
+		self.screens.active.cursor_mark_dirty()
+		self.screens.active.cursor_right(u32(written))
+		self.previous_char = run[pos + written - 1]
+		pos += written
+
+		if written < chunk {
+			self.print(run[pos])!
+			pos++
+		}
+	}
+}
+
 // The `grapheme:` block of Terminal.print. Returns true when `c` was
 // consumed by the previous grapheme, which ends print; false breaks out of
 // the block and continues with the normal width path.
