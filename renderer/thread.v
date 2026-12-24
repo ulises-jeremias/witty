@@ -756,6 +756,13 @@ fn renderer_thread_wakeup_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion
 	// wake up our thread after publishing.
 	t.drain_mailbox() or { log.error('error draining mailbox err=${err}') }
 
+	// If a coalesced frame timer is already armed, let it perform the render
+	// after the mailbox drain instead of invoking render_callback while &t.render_c
+	// is still active.
+	if t.render_c.state() == .active && t.render_deadline == 0 {
+		return .rearm
+	}
+
 	now_ns := i64(time.sys_mono_now())
 	interval_ns := i64(burst_coalesce_interval) * i64(time.millisecond)
 	if t.last_render_ns != 0 && (now_ns - t.last_render_ns) < interval_ns {
@@ -864,16 +871,19 @@ fn (mut t RendererThread) schedule_kitty_animation() {
 	deadline := t.renderer.kitty_animation_deadline or { return }
 	now := time.sys_mono_now() / u64(time.millisecond)
 	delay := if deadline > now { deadline - now } else { u64(1) }
-	if t.render_deadline != 0 && t.render_c.state() == .active {
-		if t.render_deadline <= deadline {
+	if t.render_c.state() == .active {
+		if t.render_deadline != 0 && t.render_deadline <= deadline {
 			return
 		}
-		t.render_h.reset(mut t.loop, &t.render_c, &t.render_c_cancel, delay, t,
-			renderer_thread_animation_callback)
+		if t.render_c_cancel.state() == .dead {
+			t.render_h.reset(mut t.loop, &t.render_c, &t.render_c_cancel, delay, t,
+				renderer_thread_animation_callback)
+			t.render_deadline = deadline
+		}
 	} else {
 		t.render_h.run(mut t.loop, &t.render_c, delay, t, renderer_thread_animation_callback)
+		t.render_deadline = deadline
 	}
-	t.render_deadline = deadline
 }
 
 fn renderer_thread_animation_callback(self_ voidptr, _ &xev.Loop, _ &xev.Completion, r ?xev.ErrorKind) xev.CallbackAction {

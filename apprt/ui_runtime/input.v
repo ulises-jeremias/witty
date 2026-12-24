@@ -142,6 +142,7 @@ fn (mut app App) pointer_event(phase PointerPhase, button input.MouseButton, x f
 				}
 				if phase == .move && app.mouse_buttons == 0 {
 					update_mouse_cursor(default_arrow_cursor())
+					return true
 				}
 			}
 		}

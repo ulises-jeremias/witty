@@ -34,10 +34,15 @@ fn wayland_clipboard_write(clipboard apprt.Clipboard, text string) bool {
 		return false
 	}
 	path := os.join_path(os.temp_dir(), 'witty-wl-clipboard-${os.getpid()}-${time.sys_mono_now()}.txt')
-	os.write_file(path, text) or { return false }
+	mut f := os.open_file(path, 'wx', 0o600) or { return false }
 	defer {
 		os.rm(path) or {}
 	}
+	f.write_string(text) or {
+		f.close()
+		return false
+	}
+	f.close()
 	mut args := ['/bin/sh', '-c', 'input=$1; shift; exec "$@" < "$input" > /dev/null 2>&1',
 		'witty-wl-clipboard', path, 'wl-copy']
 	if clipboard == .selection {

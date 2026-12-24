@@ -3,6 +3,7 @@ module renderer
 import configpkg
 import datastruct
 import internal_os
+import time
 import xev
 
 struct RedrawCapture {
@@ -243,4 +244,45 @@ fn test_renderer_thread_routes_app_thread_draws_through_redraw_callback() {
 	render_thread.flags.set_visible(false)
 	render_thread.draw_frame(true)
 	assert capture.count == 1
+}
+
+fn test_renderer_thread_wakeup_keeps_active_coalesced_timer_and_resets_kitty_timer() ! {
+	mut render := Renderer{}
+	mut render_thread := renderer_test_thread(&render, ThreadDerivedConfig{}, ThreadFlags{})!
+	defer {
+		render_thread.deinit()
+	}
+
+	// Arm a coalesced render timer (render_deadline == 0) while simulating
+	// an expired coalescing window and a queued mailbox message.
+	render_thread.render_deadline = 0
+	render_thread.last_render_ns = 1
+	render_thread.render_h.run(mut render_thread.loop, &render_thread.render_c, 10, &render_thread,
+		renderer_thread_coalesced_render_callback)
+	assert render_thread.render_c.state() == .active
+
+	assert render_thread.mailbox.push(RendererMessage(InspectorMessage{
+		active: true
+	}), datastruct.blocking_queue_instant) == 1
+
+	// Wakeup must drain the mailbox and return without running render_callback
+	// or calling render_h.run on the already-active completion.
+	action := renderer_thread_wakeup_callback(&render_thread, unsafe { nil }, unsafe { nil }, none)
+	assert action == .rearm
+	assert render_thread.flags.has_inspector()
+	assert render_thread.mailbox.len() == 0
+	assert render_thread.render_c.state() == .active
+
+	// Calling schedule_kitty_animation while &render_c is still active with
+	// render_deadline == 0 must reset the active completion rather than run it.
+	deadline := time.sys_mono_now() / u64(time.millisecond) + 20
+	render.kitty_animation_deadline = deadline
+	render_thread.schedule_kitty_animation()
+	assert render_thread.render_c.state() == .active
+	assert render_thread.render_deadline == deadline
+
+	// Clear kitty deadline before running the loop so the timer callback terminates.
+	render.kitty_animation_deadline = none
+	render_thread.loop.run(.until_done)!
+	assert render_thread.render_c.state() == .dead
 }
